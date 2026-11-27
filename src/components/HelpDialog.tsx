@@ -1,0 +1,156 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, Layers3, X } from 'lucide-react'
+
+const SHORT_HELP = '(max-height: 600px)'
+const steps = [
+  {
+    title: 'Choose a mode',
+    text: 'Balanced spreads colors across the wall. Mondrian uses asymmetric rectangular fields, long horizontal and vertical divisions, and concentrated primary-color accents. Both use your color-area rules and printable component sizes.',
+  },
+  {
+    title: 'Make room',
+    text: 'Set a wall from 1 × 1 to 20 × 20 grid units.',
+  },
+  {
+    title: 'Find your balance',
+    text: 'Choose the minimum and maximum area for each color. Percentages round up to whole grid units, then the largest counts are reduced to fit the canvas. Positive minimums keep at least one unit, and 0% stays zero. Ranges allow the generator to vary the balance within the adjusted limits.',
+  },
+  {
+    title: 'Make it yours',
+    text: 'Generate a design, then select components to recolor them. Your edits may change the color balance. Export a PNG or SVG when it feels right.',
+  },
+  {
+    title: 'Every size. Every orientation.',
+    text: '1×1, 2×2, 1×2, 1×3, 2×3, 3×3, 1×4, 2×4, 3×4, and 4×4. Dimensions are grid units.',
+  },
+  {
+    title: 'Save and reproduce your design',
+    text: 'Everything runs in your browser. Your latest wall and settings are saved on this device. Add a seed to reproduce a generated design.',
+  },
+]
+
+export function HelpDialog({
+  open,
+  onClose,
+}: {
+  open: boolean
+  onClose: () => void
+}) {
+  const helpRef = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  const stepId = useId()
+  const [page, setPage] = useState(0)
+  const [short, setShort] = useState(
+    () => window.matchMedia(SHORT_HELP).matches,
+  )
+
+  useEffect(() => {
+    const query = window.matchMedia(SHORT_HELP)
+    const update = () => setShort(query.matches)
+    update()
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+
+  useEffect(() => {
+    const dialog = helpRef.current
+    if (open) {
+      setPage(0)
+      if (dialog && !dialog.open) dialog.showModal()
+    } else if (dialog?.open) dialog.close()
+  }, [open])
+
+  return (
+    <dialog
+      ref={helpRef}
+      className={`help-dialog${short ? ' paginated' : ''}`}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div className="dialog-inner">
+        <button
+          type="button"
+          className="dialog-close icon-button"
+          aria-label="Close help"
+          onClick={onClose}
+        >
+          <X size={20} />
+        </button>
+        <span className="eyebrow">QUICK GUIDE</span>
+        <h2 id={titleId}>How it works</h2>
+        {short ? (
+          <>
+            <div
+              className="help-step"
+              id={stepId}
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              <p className="help-step-count">
+                Step {page + 1} of {steps.length}
+              </p>
+              <h3>{steps[page].title}</h3>
+              <p>{steps[page].text}</p>
+            </div>
+            <div
+              className="help-navigation"
+              role="group"
+              aria-label="Help pages"
+            >
+              <button
+                type="button"
+                className="help-previous"
+                aria-controls={stepId}
+                disabled={page === 0}
+                onClick={() => setPage((current) => current - 1)}
+              >
+                <ArrowLeft size={16} /> Previous
+              </button>
+              <button
+                type="button"
+                className="generate-button"
+                aria-controls={stepId}
+                onClick={() => {
+                  if (page === steps.length - 1) onClose()
+                  else setPage((current) => current + 1)
+                }}
+              >
+                {page === steps.length - 1 ? 'Done' : 'Next'}
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <ol>
+              {steps.slice(0, 4).map((step) => (
+                <li key={step.title}>
+                  <strong>{step.title}.</strong> {step.text}
+                </li>
+              ))}
+            </ol>
+            <div className="sizes-note">
+              <Layers3 size={19} />
+              <div>
+                <strong>{steps[4].title}</strong>
+                <p>{steps[4].text}</p>
+              </div>
+            </div>
+            <p className="privacy-note">{steps[5].text}</p>
+            <button type="button" className="generate-button" onClick={onClose}>
+              Done <ArrowRight size={18} />
+            </button>
+          </>
+        )}
+      </div>
+    </dialog>
+  )
+}
