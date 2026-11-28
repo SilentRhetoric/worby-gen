@@ -83,7 +83,7 @@ export function ExportMenu({
         </button>
         <button onClick={() => choose('svg')}>
           <span>
-            SVG image<small>Vector · scales to any size</small>
+            SVG image<small>Scalable layout · textures included</small>
           </span>
           <ArrowUpRight size={16} />
         </button>

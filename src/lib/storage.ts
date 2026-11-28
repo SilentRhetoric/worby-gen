@@ -12,6 +12,7 @@ import {
   type GeneratorSettings,
   type WallComponent,
   type TextureId,
+  type TextureRotation,
 } from './types'
 
 export const STORAGE_KEY = 'worby-generator-v1'
@@ -192,6 +193,7 @@ function readDesign(value: unknown): Design | null {
     } = component
     const texture =
       component.texture === undefined ? 'smooth' : component.texture
+    const { textureRotation, textureMirrored } = component
     if (
       typeof id !== 'string' ||
       !componentId.test(id) ||
@@ -210,7 +212,11 @@ function readDesign(value: unknown): Design | null {
       y + panelHeight > height ||
       !COLORS.some(({ id: colorId }) => colorId === color) ||
       !TEXTURES.some(({ id: textureId }) => textureId === texture) ||
-      (!texturesEnabled && texture !== 'smooth')
+      (!texturesEnabled && texture !== 'smooth') ||
+      (textureRotation !== undefined &&
+        (typeof textureRotation !== 'number' ||
+          ![0, 90, 180, 270].includes(textureRotation))) ||
+      (textureMirrored !== undefined && typeof textureMirrored !== 'boolean')
     )
       return null
 
@@ -230,6 +236,10 @@ function readDesign(value: unknown): Design | null {
       height: panelHeight,
       color: color as ColorId,
       texture: texture as TextureId,
+      ...(textureRotation === undefined
+        ? {}
+        : { textureRotation: textureRotation as TextureRotation }),
+      ...(textureMirrored === undefined ? {} : { textureMirrored }),
     })
   }
   if (occupied.size !== width * height) return null

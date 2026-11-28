@@ -369,7 +369,7 @@ export default function App() {
     setIsExporting(true)
     try {
       if (format === 'png') await exportDesignPng(design, showGrid)
-      else exportDesignSvg(design, showGrid)
+      else await exportDesignSvg(design, showGrid)
       setNotice(`${format.toUpperCase()} image downloaded`)
     } catch {
       setErrors([

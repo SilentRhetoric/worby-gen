@@ -4,8 +4,9 @@ import {
   getComponentTexture,
   getTextureName,
   TextureDefinitions,
-  textureFill,
+  TextureOverlay,
 } from '../lib/textures'
+import { COMPONENT_INSET } from '../lib/textureMaps'
 
 export interface WallPreviewProps {
   design: Design
@@ -17,7 +18,7 @@ export interface WallPreviewProps {
 }
 
 const palette = Object.fromEntries(COLORS.map((color) => [color.id, color.hex]))
-const inset = 0.025
+const inset = COMPONENT_INSET
 
 function nextComponent(
   component: WallComponent,
@@ -109,9 +110,10 @@ export function WallPreview({
         <defs>
           <TextureDefinitions
             idPrefix={texturePrefix}
-            textures={design.components.map((component) =>
-              getComponentTexture(design, component),
-            )}
+            uses={design.components.map((component) => ({
+              ...component,
+              texture: getComponentTexture(design, component),
+            }))}
           />
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#fff" stopOpacity="0.065" />
@@ -164,17 +166,11 @@ export function WallPreview({
                     pointerEvents="none"
                   />
                 )}
-                {texture !== 'smooth' && (
-                  <rect
-                    x={component.x + inset}
-                    y={component.y + inset}
-                    width={component.width - inset * 2}
-                    height={component.height - inset * 2}
-                    fill={textureFill(texturePrefix, texture)}
-                    pointerEvents="none"
-                    aria-hidden="true"
-                  />
-                )}
+                <TextureOverlay
+                  idPrefix={texturePrefix}
+                  texture={texture}
+                  component={component}
+                />
                 <path
                   d={`M${component.x + inset} ${component.y + component.height - inset}V${component.y + inset}H${component.x + component.width - inset}`}
                   fill="none"

@@ -3,6 +3,8 @@ dist/
 coverage/
 *.tsbuildinfo
 .DS_Store
+references/textures/
+__pycache__/
 .env
 .env.*
 !.env.example

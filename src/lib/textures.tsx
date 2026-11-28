@@ -3,72 +3,45 @@ import {
   TEXTURES,
   type Design,
   type TextureId,
+  type TextureRotation,
   type WallComponent,
 } from './types'
+import {
+  COMPONENT_INSET,
+  GRID_PITCH_MM,
+  componentFaceExtent,
+  getTextureMap,
+  loadEmbeddedTextureMaps,
+  type TextureMap,
+} from './textureMaps'
+import { getTextureOrientation } from './textureOrientation'
 
-interface TexturePattern {
+type OrientationMetadata = Pick<
+  WallComponent,
+  'textureRotation' | 'textureMirrored'
+>
+
+export interface TextureUse extends OrientationMetadata {
+  texture: TextureId
   width: number
   height: number
-  path: string
-  transform?: string
-  facets?: string
 }
 
-/**
- * Original vector interpretations of the FINE pack's surface motifs. These
- * describe relief rather than printed color and deliberately use no source
- * photographs, meshes, external resources, SVG filters, or generated HTML.
- * Dimensions are in wall units, so detail stays consistent across tile sizes.
- */
-const patterns: Record<Exclude<TextureId, 'smooth'>, TexturePattern> = {
-  hexagons: {
-    width: 0.48,
-    height: 0.416,
-    path: 'M.025 .104 .075 .017H.175L.225 .104 .175 .191H.075ZM.265 .312 .315 .225H.415L.465 .312 .415 .399H.315ZM.265 -.104 .315 -.191H.415L.465 -.104 .415 -.017H.315Z',
-    facets: 'M.025 .104 .075 .017H.175L.225 .104 .175 .191H.075Z',
-  },
-  hexagon: {
-    width: 0.36,
-    height: 0.312,
-    path: 'M0 .078 .09 .078 .135 0M.09 .078 .135 .156 .225 .156 .27 .078H.36M.135 .156 .09 .234H0M.225 .156 .27 .234H.36M.09 .234 .135 .312M.27 .234 .225 .312',
-  },
-  dots: {
-    width: 0.22,
-    height: 0.22,
-    path: 'M.154 .11A.044 .044 0 1 1 .066 .11A.044 .044 0 1 1 .154 .11Z',
-  },
-  'carbon-fiber': {
-    width: 0.32,
-    height: 0.32,
-    path: 'M-.02 .07 .07 -.02M.02 .11 .11 .02M.06 .15 .15 .06M.14 .23 .23 .14M.18 .27 .27 .18M.22 .31 .31 .22M.02 .19 .11 .28M-.02 .23 .07 .32M.18 .03 .27 .12M.22 -.01 .31 .08',
-  },
-  brick: {
-    width: 0.5,
-    height: 0.24,
-    path: 'M0 0H.5M0 .12H.5M0 .24H.5M.125 0V.12M.375 .12V.24',
-  },
-  isogrid: {
-    width: 0.32,
-    height: 0.277,
-    path: 'M0 0H.32M0 .277H.32M0 0 .16 .277 .32 0M-.16 .277 0 0M.32 0 .48 .277',
-  },
-  voronoi: {
-    width: 0.8,
-    height: 0.8,
-    path: 'M0 .16 .144 .08 .32 0M.144 .08 .256 .272 .088 .4 0 .352M.256 .272 .472 .232 .56 .08 .48 0M.472 .232 .624 .408 .8 .32M.624 .408 .56 .64 .384 .72 .248 .552 .088 .608 0 .56M.088 .4V.608M.248 .552 .312 .392 .256 .272M.56 .64 .712 .8M.384 .72 .32 .8M.8 .16 .72 .184 .8 .32M0 .16 .096 0',
-  },
-  'weave-1': {
-    width: 0.4,
-    height: 0.4,
-    transform: 'rotate(45)',
-    path: 'M.025 .025H.175V.105Q.175 .125 .155 .125H.045Q.025 .125 .025 .105ZM.225 .225H.375V.305Q.375 .325 .355 .325H.245Q.225 .325 .225 .305ZM.225 .025H.305Q.325 .025 .325 .045V.155Q.325 .175 .305 .175H.225ZM.025 .225H.105Q.125 .225 .125 .245V.355Q.125 .375 .105 .375H.025Z',
-  },
-  'weave-2': {
-    width: 0.4,
-    height: 0.4,
-    path: 'M.035 .035Q.035 .015 .055 .015H.145Q.165 .015 .165 .035V.165Q.165 .185 .145 .185H.055Q.035 .185 .035 .165ZM.235 .235Q.235 .215 .255 .215H.345Q.365 .215 .365 .235V.365Q.365 .385 .345 .385H.255Q.235 .385 .235 .365ZM.235 .035H.365Q.385 .035 .385 .055V.145Q.385 .165 .365 .165H.235Q.215 .165 .215 .145V.055Q.215 .035 .235 .035ZM.035 .235H.165Q.185 .235 .185 .255V.345Q.185 .365 .165 .365H.035Q.015 .365 .015 .345V.255Q.015 .235 .035 .235Z',
-  },
+export interface TextureOverlaySpec {
+  key: string
+  texture: Exclude<TextureId, 'smooth'>
+  map: TextureMap
+  kind: 'exact' | 'repeat'
+  rotation: TextureRotation
+  mirrored: boolean
+  faceWidth: number
+  faceHeight: number
+  patternWidth: number
+  patternHeight: number
+  cropInset: number
 }
+
+const REPEAT_CROP_MM = 5
 
 export function getTextureName(texture: TextureId | undefined): string {
   return TEXTURES.find(({ id }) => id === texture)?.name ?? 'Smooth'
@@ -85,59 +58,200 @@ export function getComponentTexture(
     : 'smooth'
 }
 
-function patternEntries(textures: readonly TextureId[]) {
-  return [...new Set(textures)].flatMap((texture) =>
-    texture !== 'smooth' && Object.hasOwn(patterns, texture)
-      ? [{ texture, pattern: patterns[texture] }]
-      : [],
+/**
+ * Use each supplied size's own STL-derived face. Portrait strips rotate the
+ * corresponding landscape source. Other sizes extend the 2×2 interior at its
+ * measured physical scale, reflecting alternate repeats to avoid hard seams.
+ */
+export function getTextureOverlaySpec(
+  texture: TextureId,
+  width: number,
+  height: number,
+  orientation: OrientationMetadata = {},
+): TextureOverlaySpec | null {
+  if (
+    texture === 'smooth' ||
+    !TEXTURES.some(({ id }) => id === texture) ||
+    ![width, height].every(
+      (size) => Number.isInteger(size) && size >= 1 && size <= 20,
+    )
   )
+    return null
+  const faceWidth = componentFaceExtent(width)
+  const faceHeight = componentFaceExtent(height)
+  const { rotation, mirrored } = getTextureOrientation({
+    width,
+    height,
+    ...orientation,
+  })
+  const swaps = rotation === 90 || rotation === 270
+  const exact = getTextureMap(
+    texture,
+    swaps ? height : width,
+    swaps ? width : height,
+  )
+  const suffix = `r${rotation}-m${mirrored ? 1 : 0}`
+  if (exact) {
+    return {
+      key: `${texture}-${width}x${height}-${suffix}`,
+      texture,
+      map: exact,
+      kind: 'exact',
+      rotation,
+      mirrored,
+      faceWidth,
+      faceHeight,
+      patternWidth: componentFaceExtent(exact.widthUnits),
+      patternHeight: componentFaceExtent(exact.heightUnits),
+      cropInset: 0,
+    }
+  }
+  const map = getTextureMap(texture, 2, 2)
+  if (!map) return null
+  const cropInset = REPEAT_CROP_MM / GRID_PITCH_MM
+  return {
+    key: `${texture}-${width}x${height}-repeat-2x2-${suffix}`,
+    texture,
+    map,
+    kind: 'repeat',
+    rotation,
+    mirrored,
+    faceWidth,
+    faceHeight,
+    patternWidth: 2 * (componentFaceExtent(map.widthUnits) - cropInset * 2),
+    patternHeight: 2 * (componentFaceExtent(map.heightUnits) - cropInset * 2),
+    cropInset,
+  }
 }
 
-export function textureFill(idPrefix: string, texture: TextureId): string {
-  return texture === 'smooth' ? 'none' : `url(#${idPrefix}-${texture})`
+function collectSpecs(uses: readonly TextureUse[]) {
+  const specs = new Map<string, TextureOverlaySpec>()
+  for (const use of uses) {
+    const spec = getTextureOverlaySpec(use.texture, use.width, use.height, use)
+    if (spec) specs.set(spec.key, spec)
+  }
+  return [...specs.values()]
+}
+
+function imageId(idPrefix: string, map: TextureMap) {
+  return `${idPrefix}-map-${map.key}`
+}
+
+function patternId(idPrefix: string, spec: TextureOverlaySpec) {
+  return `${idPrefix}-${spec.key}`
+}
+
+function repeatPlacements(spec: TextureOverlaySpec) {
+  const width = spec.patternWidth / 2
+  const height = spec.patternHeight / 2
+  return [
+    '',
+    `translate(${width * 2} 0) scale(-1 1)`,
+    `translate(0 ${height * 2}) scale(1 -1)`,
+    `translate(${width * 2} ${height * 2}) scale(-1 -1)`,
+  ]
+}
+
+function orientationTransform(spec: TextureOverlaySpec): string | undefined {
+  const swaps = spec.rotation === 90 || spec.rotation === 270
+  const width = swaps ? spec.faceHeight : spec.faceWidth
+  const height = swaps ? spec.faceWidth : spec.faceHeight
+  const rotation = {
+    0: '',
+    90: `translate(${height} 0) rotate(90)`,
+    180: `translate(${width} ${height}) rotate(180)`,
+    270: `translate(0 ${width}) rotate(270)`,
+  }[spec.rotation]
+  return (
+    [rotation, spec.mirrored ? `translate(${width} 0) scale(-1 1)` : '']
+      .filter(Boolean)
+      .join(' ') || undefined
+  )
 }
 
 export function TextureDefinitions({
   idPrefix,
-  textures,
+  uses,
 }: {
   idPrefix: string
-  textures: readonly TextureId[]
+  uses: readonly TextureUse[]
 }) {
+  const specs = collectSpecs(uses)
+  const maps = [...new Map(specs.map(({ map }) => [map.key, map])).values()]
   return (
     <>
-      {patternEntries(textures).map(({ texture, pattern }) => (
+      {maps.map((map) => (
+        <image
+          key={map.key}
+          id={imageId(idPrefix, map)}
+          href={map.href}
+          width={componentFaceExtent(map.widthUnits)}
+          height={componentFaceExtent(map.heightUnits)}
+          preserveAspectRatio="none"
+        />
+      ))}
+      {specs.map((spec) => (
         <pattern
-          key={texture}
-          id={`${idPrefix}-${texture}`}
+          key={spec.key}
+          id={patternId(idPrefix, spec)}
           patternUnits="userSpaceOnUse"
-          width={pattern.width}
-          height={pattern.height}
-          patternTransform={pattern.transform}
+          width={spec.patternWidth}
+          height={spec.patternHeight}
+          patternTransform={orientationTransform(spec)}
         >
-          {pattern.facets && (
-            <path d={pattern.facets} fill="#000" fillOpacity="0.055" />
+          {spec.kind === 'exact' ? (
+            <use href={`#${imageId(idPrefix, spec.map)}`} />
+          ) : (
+            repeatPlacements(spec).map((transform, index) => (
+              <g key={index} transform={transform || undefined}>
+                <svg
+                  width={spec.patternWidth / 2}
+                  height={spec.patternHeight / 2}
+                  viewBox={`${spec.cropInset} ${spec.cropInset} ${spec.patternWidth / 2} ${spec.patternHeight / 2}`}
+                  preserveAspectRatio="none"
+                  overflow="hidden"
+                >
+                  <use href={`#${imageId(idPrefix, spec.map)}`} />
+                </svg>
+              </g>
+            ))
           )}
-          <path
-            d={pattern.path}
-            fill="none"
-            stroke="#000"
-            strokeOpacity="0.2"
-            strokeWidth="0.018"
-            strokeLinejoin="round"
-          />
-          <path
-            d={pattern.path}
-            transform="translate(-0.009 -0.009)"
-            fill="none"
-            stroke="#fff"
-            strokeOpacity="0.3"
-            strokeWidth="0.012"
-            strokeLinejoin="round"
-          />
         </pattern>
       ))}
     </>
+  )
+}
+
+/** A local coordinate system makes the source phase independent of wall position. */
+export function TextureOverlay({
+  idPrefix,
+  texture,
+  component,
+}: {
+  idPrefix: string
+  texture: TextureId
+  component: Pick<WallComponent, 'x' | 'y' | 'width' | 'height'> &
+    OrientationMetadata
+}) {
+  const spec = getTextureOverlaySpec(
+    texture,
+    component.width,
+    component.height,
+    component,
+  )
+  if (!spec) return null
+  return (
+    <g
+      transform={`translate(${component.x + COMPONENT_INSET} ${component.y + COMPONENT_INSET})`}
+      pointerEvents="none"
+      aria-hidden="true"
+    >
+      <rect
+        width={spec.faceWidth}
+        height={spec.faceHeight}
+        fill={`url(#${patternId(idPrefix, spec)})`}
+      />
+    </g>
   )
 }
 
@@ -149,36 +263,85 @@ function escapeAttribute(value: string): string {
     .replaceAll('>', '&gt;')
 }
 
-/** Export uses the same allowlisted geometry and relief layers as the preview. */
-export function renderTextureDefinitions(
+/** Export embeds each allowlisted PNG only once, then uses local SVG references. */
+export async function renderTextureDefinitions(
   idPrefix: string,
-  textures: readonly TextureId[],
-): string {
-  return patternEntries(textures)
+  uses: readonly TextureUse[],
+): Promise<string> {
+  const specs = collectSpecs(uses)
+  const maps = [...new Map(specs.map(({ map }) => [map.key, map])).values()]
+  const embedded = await loadEmbeddedTextureMaps(maps)
+  const images = maps
     .map(
-      ({ texture, pattern }) =>
-        `<pattern id="${escapeAttribute(`${idPrefix}-${texture}`)}" patternUnits="userSpaceOnUse" width="${pattern.width}" height="${pattern.height}"${pattern.transform ? ` patternTransform="${pattern.transform}"` : ''}>${pattern.facets ? `<path d="${pattern.facets}" fill="#000" fill-opacity="0.055"/>` : ''}<path d="${pattern.path}" fill="none" stroke="#000" stroke-opacity="0.2" stroke-width="0.018" stroke-linejoin="round"/><path d="${pattern.path}" transform="translate(-0.009 -0.009)" fill="none" stroke="#fff" stroke-opacity="0.3" stroke-width="0.012" stroke-linejoin="round"/></pattern>`,
+      (map) =>
+        `<image id="${escapeAttribute(imageId(idPrefix, map))}" href="${embedded.get(map.key)!}" width="${componentFaceExtent(map.widthUnits)}" height="${componentFaceExtent(map.heightUnits)}" preserveAspectRatio="none"/>`,
     )
     .join('')
+  return (
+    images +
+    specs
+      .map((spec) => {
+        const href = `#${escapeAttribute(imageId(idPrefix, spec.map))}`
+        const contents =
+          spec.kind === 'exact'
+            ? `<use href="${href}"/>`
+            : repeatPlacements(spec)
+                .map(
+                  (transform) =>
+                    `<g${transform ? ` transform="${transform}"` : ''}><svg width="${spec.patternWidth / 2}" height="${spec.patternHeight / 2}" viewBox="${spec.cropInset} ${spec.cropInset} ${spec.patternWidth / 2} ${spec.patternHeight / 2}" preserveAspectRatio="none" overflow="hidden"><use href="${href}"/></svg></g>`,
+                )
+                .join('')
+        const transform = orientationTransform(spec)
+        return `<pattern id="${escapeAttribute(patternId(idPrefix, spec))}" patternUnits="userSpaceOnUse" width="${spec.patternWidth}" height="${spec.patternHeight}"${transform ? ` patternTransform="${transform}"` : ''}>${contents}</pattern>`
+      })
+      .join('')
+  )
+}
+
+export function renderTextureOverlay(
+  idPrefix: string,
+  texture: TextureId,
+  component: Pick<WallComponent, 'x' | 'y' | 'width' | 'height'> &
+    OrientationMetadata,
+): string {
+  const spec = getTextureOverlaySpec(
+    texture,
+    component.width,
+    component.height,
+    component,
+  )
+  return spec
+    ? `<g transform="translate(${component.x + COMPONENT_INSET} ${component.y + COMPONENT_INSET})"><rect width="${spec.faceWidth}" height="${spec.faceHeight}" fill="url(#${escapeAttribute(patternId(idPrefix, spec))})"/></g>`
+    : ''
 }
 
 export function TextureSwatch({ texture }: { texture: TextureId }) {
   const prefix = `swatch-${useId().replaceAll(':', '')}`
   return (
     <svg
-      viewBox="0 0 1 1"
+      viewBox={`0 0 ${componentFaceExtent(1)} ${componentFaceExtent(1)}`}
       width="24"
       height="24"
       aria-hidden="true"
       focusable="false"
     >
       <defs>
-        <TextureDefinitions idPrefix={prefix} textures={[texture]} />
+        <TextureDefinitions
+          idPrefix={prefix}
+          uses={[{ texture, width: 1, height: 1 }]}
+        />
       </defs>
       <rect width="1" height="1" fill="#e8e7df" />
-      {texture !== 'smooth' && (
-        <rect width="1" height="1" fill={textureFill(prefix, texture)} />
-      )}
+      <TextureOverlay
+        idPrefix={prefix}
+        texture={texture}
+        component={{
+          x: -COMPONENT_INSET,
+          y: -COMPONENT_INSET,
+          width: 1,
+          height: 1,
+        }}
+      />
     </svg>
   )
 }

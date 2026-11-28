@@ -23,6 +23,7 @@ export const TEXTURES = [
 ] as const
 
 export type TextureId = (typeof TEXTURES)[number]['id']
+export type TextureRotation = 0 | 90 | 180 | 270
 export type GenerationMode = 'balanced' | 'mondrian'
 export interface ColorRule {
   min: number
@@ -46,6 +47,8 @@ export interface WallComponent {
   height: number
   color: ColorId
   texture?: TextureId
+  textureRotation?: TextureRotation
+  textureMirrored?: boolean
 }
 export interface Design {
   mode?: GenerationMode

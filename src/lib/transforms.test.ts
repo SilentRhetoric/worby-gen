@@ -244,12 +244,12 @@ describe('canvas transforms', () => {
     },
   )
 
-  it('exports rotated dimensions and rectangle geometry', () => {
+  it('exports rotated dimensions and rectangle geometry', async () => {
     const clockwise = transformDesign(design, 'rotate-clockwise')
-    const svg = renderDesignSvg(clockwise, false)
+    const svg = await renderDesignSvg(clockwise, false)
     expect(svg).toContain('WORBY wall design, 4 by 7 units')
     expect(svg).toContain(
-      '<rect x="2.025" y="0.025" width="1.95" height="2.95"',
+      `<rect x="${2 + 2.5 / 70}" y="${2.5 / 70}" width="${2 - 5 / 70}" height="${3 - 5 / 70}"`,
     )
   })
 })

@@ -10,38 +10,54 @@ import {
 } from './textures'
 
 const allTextures = TEXTURES.map(({ id }) => id)
+const allUses = allTextures.map((texture) => ({ texture, width: 1, height: 1 }))
 
 describe('texture rendering', () => {
-  it('uses the same self-contained motifs in the canvas and exported images', () => {
+  it('uses the same STL-derived map identities in the canvas and exported images', async () => {
     const preview = renderToStaticMarkup(
       <svg>
         <defs>
-          <TextureDefinitions idPrefix="test" textures={allTextures} />
+          <TextureDefinitions idPrefix="test" uses={allUses} />
         </defs>
       </svg>,
     )
-    const exported = renderTextureDefinitions('test', allTextures)
-    const paths = (svg: string) =>
-      [...svg.matchAll(/ d="([^"]+)"/g)].map((match) => match[1])
-    expect(paths(preview)).toEqual(paths(exported))
+    const exported = await renderTextureDefinitions('test', allUses)
+    const ids = (svg: string) =>
+      [...svg.matchAll(/ id="([^"]+)"/g)].map((match) => match[1])
+    expect(ids(preview)).toEqual(ids(exported))
     expect(exported.match(/<pattern /g)).toHaveLength(9)
-    expect(exported).not.toMatch(/<(?:image|filter|script)|href=|https?:/)
-    expect(exported).toContain('stroke="#fff"')
-    expect(exported).toContain('stroke="#000"')
+    expect(exported.match(/data:image\/png;base64,/g)).toHaveLength(9)
+    expect(exported).not.toMatch(
+      /<(?:filter|script)|href="(?:https?:|\/|javascript:)/,
+    )
+    expect(preview).not.toContain('data:image/png;base64,')
+    for (const match of exported.matchAll(
+      /href="data:image\/png;base64,([A-Za-z\d+/=]+)"/g,
+    )) {
+      expect(
+        Buffer.from(match[1], 'base64').subarray(0, 8).toString('hex'),
+      ).toBe('89504e470d0a1a0a')
+    }
     expect(exported).toContain('patternUnits="userSpaceOnUse"')
   })
 
-  it('omits smooth patterns and deduplicates definitions for repeated textures', () => {
-    expect(renderTextureDefinitions('test', ['smooth'])).toBe('')
-    const definitions = renderTextureDefinitions('test', [
-      'dots',
-      'dots',
-      'smooth',
+  it('omits smooth patterns and deduplicates source images and repeated size definitions', async () => {
+    expect(
+      await renderTextureDefinitions('test', [
+        { texture: 'smooth', width: 1, height: 1 },
+      ]),
+    ).toBe('')
+    const definitions = await renderTextureDefinitions('test', [
+      { texture: 'dots', width: 2, height: 1 },
+      { texture: 'dots', width: 2, height: 1 },
+      { texture: 'dots', width: 1, height: 2 },
+      { texture: 'smooth', width: 1, height: 1 },
     ])
-    expect(definitions.match(/<pattern /g)).toHaveLength(1)
+    expect(definitions.match(/<pattern /g)).toHaveLength(2)
+    expect(definitions.match(/data:image\/png;base64,/g)).toHaveLength(1)
   })
 
-  it('normalizes disabled, missing, and unknown texture values to smooth', () => {
+  it('normalizes disabled, missing, and unknown texture values to smooth', async () => {
     expect(getComponentTexture({}, { texture: 'dots' })).toBe('smooth')
     expect(
       getComponentTexture({ texturesEnabled: false }, { texture: 'dots' }),
@@ -53,7 +69,11 @@ describe('texture rendering', () => {
         { texture: '<script>' as TextureId },
       ),
     ).toBe('smooth')
-    expect(renderTextureDefinitions('test', ['<script>' as TextureId])).toBe('')
+    expect(
+      await renderTextureDefinitions('test', [
+        { texture: '<script>' as TextureId, width: 1, height: 1 },
+      ]),
+    ).toBe('')
   })
 
   it('keeps swatches decorative and smooth swatches free of pattern references', () => {

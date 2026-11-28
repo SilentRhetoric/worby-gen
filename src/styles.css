@@ -602,9 +602,6 @@ input[aria-invalid='true'] {
   justify-content: center;
   gap: 6px;
 }
-.export-menu {
-  position: relative;
-}
 .export-button {
   height: 28px;
   padding: 0 8px;
@@ -615,9 +612,10 @@ input[aria-invalid='true'] {
   background: #fff;
 }
 .export-options {
+  /* Anchor below all studio controls, including the open component editor. */
   position: absolute;
-  right: 0;
-  top: 33px;
+  right: 8px;
+  top: calc(100% + 4px);
   width: 220px;
   padding: 4px;
   background: #fff;
