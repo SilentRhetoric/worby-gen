@@ -11,6 +11,7 @@ function snapshot(): SavedState {
       maxComponentWidth: 4,
       maxComponentHeight: 4,
       mode: 'balanced',
+      texturesEnabled: false,
       seed: 'saved-wall',
       colorRules: {
         white: { min: 50, max: 50 },
@@ -26,10 +27,27 @@ function snapshot(): SavedState {
       maxComponentWidth: 4,
       maxComponentHeight: 4,
       mode: 'balanced',
+      texturesEnabled: false,
       seed: 'saved-wall',
       components: [
-        { id: 'component-1', x: 0, y: 0, width: 1, height: 1, color: 'white' },
-        { id: 'component-2', x: 1, y: 0, width: 1, height: 1, color: 'black' },
+        {
+          id: 'component-1',
+          x: 0,
+          y: 0,
+          width: 1,
+          height: 1,
+          color: 'white',
+          texture: 'smooth',
+        },
+        {
+          id: 'component-2',
+          x: 1,
+          y: 0,
+          width: 1,
+          height: 1,
+          color: 'black',
+          texture: 'smooth',
+        },
       ],
     },
     seedInput: '',
@@ -58,7 +76,15 @@ function largePanelState(width: number, height: number): SavedState {
     maxComponentWidth: width,
     maxComponentHeight: height,
     components: [
-      { id: 'component-1', x: 0, y: 0, width, height, color: 'white' },
+      {
+        id: 'component-1',
+        x: 0,
+        y: 0,
+        width,
+        height,
+        color: 'white',
+        texture: 'smooth',
+      },
     ],
   }
   return state

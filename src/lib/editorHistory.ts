@@ -26,6 +26,7 @@ function sameRules(a: GeneratorSettings, b: GeneratorSettings): boolean {
     aLimits.maxWidth === bLimits.maxWidth &&
     aLimits.maxHeight === bLimits.maxHeight &&
     (a.mode ?? 'balanced') === (b.mode ?? 'balanced') &&
+    (a.texturesEnabled ?? false) === (b.texturesEnabled ?? false) &&
     COLORS.every(
       ({ id }) =>
         a.colorRules[id].min === b.colorRules[id].min &&
@@ -68,6 +69,16 @@ export function appendHistory(
   return [...history.slice(-19), entry]
 }
 
+/** Restored texture data must keep its editor enabled; retain other pending rules. */
+export function restoreTextureSetting(
+  settings: GeneratorSettings,
+  design: Design,
+): GeneratorSettings {
+  return design.texturesEnabled && !settings.texturesEnabled
+    ? { ...settings, texturesEnabled: true }
+    : settings
+}
+
 /** Undo restores action-owned settings unless the user has edited them since. */
 export function restoreHistoryEntry(
   entry: HistoryEntry,
@@ -77,12 +88,14 @@ export function restoreHistoryEntry(
   appliedInputs: AppliedInputs | null
 } {
   const appliedInputs = getAppliedInputs(entry)
-  const restoredSettings =
+  const restoredSettings = restoreTextureSetting(
     entry.settingsAfter &&
-    sameRules(entry.settingsAfter, settings) &&
-    entry.settingsAfter.seed === settings.seed
+      sameRules(entry.settingsAfter, settings) &&
+      entry.settingsAfter.seed === settings.seed
       ? entry.settings
-      : settings
+      : settings,
+    entry.design,
+  )
   return {
     design: entry.design,
     edited: entry.edited,

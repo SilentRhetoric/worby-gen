@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { exportDesignSvg, renderDesignSvg } from './export'
-import { COLORS, type Design } from './types'
+import { COLORS, TEXTURES, type Design, type TextureId } from './types'
 
 function imageDimensions(svg: string) {
   const dimensions = svg.match(/^<svg[^>]*width="(\d+)" height="(\d+)"/)
@@ -79,6 +79,77 @@ describe('design image export', () => {
     expect(svg).not.toContain(
       `fill="${COLORS.find((color) => color.id === 'white')!.hex}"`,
     )
+  })
+
+  it('exports all fifty color/texture combinations with local, reusable relief definitions', () => {
+    const textured: Design = {
+      width: 10,
+      height: 5,
+      seed: 'texture-export',
+      texturesEnabled: true,
+      components: COLORS.flatMap((color, y) =>
+        TEXTURES.map((texture, x) => ({
+          id: `${color.id}-${texture.id}`,
+          x,
+          y,
+          width: 1,
+          height: 1,
+          color: color.id,
+          texture: texture.id,
+        })),
+      ),
+    }
+    const svg = renderDesignSvg(textured, false)
+    expect(svg).toBe(renderDesignSvg(textured, false))
+    expect(svg.match(/<pattern /g)).toHaveLength(9)
+    expect(svg.match(/fill="url\(#worby-texture-/g)).toHaveLength(45)
+    for (const color of COLORS) {
+      for (const texture of TEXTURES) {
+        expect(svg).toContain(
+          `${color.id}, ${texture.name} texture, 1 by 1 units`,
+        )
+      }
+      expect(svg.match(new RegExp(`fill="${color.hex}"`, 'g'))).toHaveLength(10)
+    }
+    expect(svg).not.toMatch(/<(?:image|script|filter)|href=/)
+    expect(svg).not.toContain('<line ')
+    expect(renderDesignSvg(textured, true).match(/<pattern /g)).toHaveLength(9)
+  })
+
+  it('exports disabled and legacy designs as smooth even when texture metadata is present', () => {
+    const textured = {
+      ...design,
+      components: design.components.map((component) => ({
+        ...component,
+        texture: 'dots' as const,
+      })),
+    }
+    for (const texturesEnabled of [false, undefined]) {
+      const svg = renderDesignSvg({ ...textured, texturesEnabled }, false)
+      expect(svg).not.toContain('<pattern ')
+      expect(svg).not.toContain('url(')
+      expect(svg.match(/Smooth texture/g)).toHaveLength(2)
+    }
+  })
+
+  it('does not copy arbitrary component text into image markup', () => {
+    const untrusted = '<script>alert(1)</script>'
+    const svg = renderDesignSvg(
+      {
+        ...design,
+        seed: untrusted,
+        texturesEnabled: true,
+        components: design.components.map((component) => ({
+          ...component,
+          id: untrusted,
+          texture: untrusted as TextureId,
+        })),
+      },
+      false,
+    )
+    expect(svg).not.toContain(untrusted)
+    expect(svg).not.toContain('<pattern ')
+    expect(svg).toContain('Smooth texture')
   })
 
   it.each(['append', 'click'])(

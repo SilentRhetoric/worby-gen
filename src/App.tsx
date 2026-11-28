@@ -36,6 +36,7 @@ import {
 } from './lib/generator'
 import { exportDesignPng, exportDesignSvg } from './lib/export'
 import { loadState, saveState } from './lib/storage'
+import { TextureSwatch } from './lib/textures'
 import {
   getComponentLimits,
   MAX_COMPONENT_DIMENSION,
@@ -50,12 +51,14 @@ import {
 import {
   COLORS,
   DEFAULT_SETTINGS,
+  TEXTURES,
   type ColorId,
+  type TextureId,
   type GeneratorSettings,
   type GenerationMode,
 } from './lib/types'
 
-const COMPACT_LAYOUT = '(max-width: 760px), (max-height: 800px)'
+const COMPACT_LAYOUT = '(max-width: 760px), (max-height: 860px)'
 const percentFormatter = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 8,
 })
@@ -219,6 +222,19 @@ export default function App() {
   }
 
   function updateSettings(update: Partial<GeneratorSettings>) {
+    if (update.texturesEnabled === false && design.texturesEnabled) {
+      rememberDesign({ ...settings, ...update })
+      setDesign((current) => ({
+        ...current,
+        texturesEnabled: false,
+        components: current.components.map((component) => ({
+          ...component,
+          texture: 'smooth',
+        })),
+      }))
+      setEdited(true)
+      setNotice('All components are smooth. Undo restores their textures.')
+    }
     settingsRevision.current++
     setSettings((current) => ({ ...current, ...update }))
     setErrors([])
@@ -280,6 +296,24 @@ export default function App() {
       ...current,
       components: current.components.map((c) =>
         c.id === selectedId ? { ...c, color } : c,
+      ),
+    }))
+    setEdited(true)
+  }
+
+  function retexture(texture: TextureId) {
+    if (
+      generationTimer.current !== null ||
+      !design.texturesEnabled ||
+      !selected ||
+      (selected.texture ?? 'smooth') === texture
+    )
+      return
+    rememberDesign()
+    setDesign((current) => ({
+      ...current,
+      components: current.components.map((component) =>
+        component.id === selectedId ? { ...component, texture } : component,
       ),
     }))
     setEdited(true)
@@ -432,12 +466,12 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  aria-label="Component sizes"
+                  aria-label="Tiles: component sizes and textures"
                   aria-pressed={rulesView === 'components'}
                   aria-controls="component-settings"
                   onClick={() => setRulesView('components')}
                 >
-                  Sizes
+                  Tiles
                 </button>
                 <button
                   type="button"
@@ -452,6 +486,7 @@ export default function App() {
                 className="reset-button"
                 title="Reset all generation rules"
                 aria-label="Reset all generation rules"
+                disabled={isGenerating}
                 onClick={() => {
                   updateSettings(structuredClone(DEFAULT_SETTINGS))
                   setSeedInput('')
@@ -555,6 +590,36 @@ export default function App() {
               <p className="section-footnote">
                 1–{MAX_COMPONENT_DIMENSION} grid units per component axis
               </p>
+              <div className="texture-settings">
+                <label className="texture-toggle" htmlFor="textures-enabled">
+                  Textures
+                  <input
+                    id="textures-enabled"
+                    className="texture-switch"
+                    type="checkbox"
+                    role="switch"
+                    checked={settings.texturesEnabled ?? false}
+                    aria-describedby="textures-hint"
+                    disabled={isGenerating}
+                    onChange={(event) =>
+                      updateSettings({ texturesEnabled: event.target.checked })
+                    }
+                  />
+                </label>
+                <p id="textures-hint" className="section-footnote">
+                  {settings.texturesEnabled
+                    ? '10 finishes · Randomize on Generate'
+                    : 'Off · All components smooth'}
+                </p>
+                <a
+                  className="texture-pack-link"
+                  href="https://makerworld.com/en/models/2751300-worby-fine-texture-pack-all-sizes"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  FINE Texture Pack by Smilios <ArrowUpRight size={11} />
+                </a>
+              </div>
             </section>
 
             <section
@@ -791,6 +856,35 @@ export default function App() {
                       </button>
                     ))}
                   </div>
+                  {design.texturesEnabled && (
+                    <label
+                      className="texture-picker"
+                      htmlFor="component-texture"
+                    >
+                      Texture
+                      <TextureSwatch texture={selected.texture ?? 'smooth'} />
+                      <select
+                        id="component-texture"
+                        value={selected.texture ?? 'smooth'}
+                        disabled={isGenerating}
+                        onChange={(event) =>
+                          retexture(event.target.value as TextureId)
+                        }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            event.preventDefault()
+                            deselectComponent()
+                          }
+                        }}
+                      >
+                        {TEXTURES.map((texture) => (
+                          <option key={texture.id} value={texture.id}>
+                            {texture.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <button
                     className="icon-button close-selection"
                     aria-label="Deselect component"

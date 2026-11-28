@@ -1,4 +1,10 @@
 import { COLORS, type Design } from './types'
+import {
+  getComponentTexture,
+  getTextureName,
+  renderTextureDefinitions,
+  textureFill,
+} from './textures'
 
 const palette = Object.fromEntries(COLORS.map((color) => [color.id, color.hex]))
 
@@ -10,11 +16,23 @@ export function renderDesignSvg(design: Design, showGrid: boolean): string {
   const scale = 2400 / Math.max(viewWidth, viewHeight)
   const width = Math.round(viewWidth * scale)
   const height = Math.round(viewHeight * scale)
+  const texturePrefix = 'worby-texture'
+  const textureDefinitions = renderTextureDefinitions(
+    texturePrefix,
+    design.components.map((component) =>
+      getComponentTexture(design, component),
+    ),
+  )
   const panels = design.components
-    .map((component) => {
+    .map((component, index) => {
       const x = component.x + 0.025
       const y = component.y + 0.025
-      return `<rect x="${x}" y="${y}" width="${component.width - 0.05}" height="${component.height - 0.05}" fill="${palette[component.color]}"/>`
+      const texture = getComponentTexture(design, component)
+      const colorName =
+        COLORS.find(({ id }) => id === component.color)?.name.toLowerCase() ??
+        'unknown'
+      const rectangle = `x="${x}" y="${y}" width="${component.width - 0.05}" height="${component.height - 0.05}"`
+      return `<g><title>Component ${index + 1}: ${colorName}, ${getTextureName(texture)} texture, ${component.width} by ${component.height} units</title><rect ${rectangle} fill="${palette[component.color]}"/>${texture === 'smooth' ? '' : `<rect ${rectangle} fill="${textureFill(texturePrefix, texture)}"/>`}</g>`
     })
     .join('')
   const verticalLines = Array.from(
@@ -26,7 +44,7 @@ export function renderDesignSvg(design: Design, showGrid: boolean): string {
     { length: design.height - 1 },
     (_, i) => `<line x1="0" y1="${i + 1}" x2="${design.width}" y2="${i + 1}"/>`,
   ).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${viewWidth} ${viewHeight}"><title>WORBY wall design, ${design.width} by ${design.height} units</title><rect width="${viewWidth}" height="${viewHeight}" fill="#f7f6f2"/><g transform="translate(${margin} ${margin})"><rect width="${design.width}" height="${design.height}" fill="#000000"/>${panels}${showGrid ? `<g stroke="#181915" stroke-opacity="0.22" stroke-width="0.012" stroke-dasharray="0.035 0.05">${verticalLines}${horizontalLines}</g>` : ''}</g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${viewWidth} ${viewHeight}"><title>WORBY wall design, ${design.width} by ${design.height} units</title>${textureDefinitions ? `<defs>${textureDefinitions}</defs>` : ''}<rect width="${viewWidth}" height="${viewHeight}" fill="#f7f6f2"/><g transform="translate(${margin} ${margin})"><rect width="${design.width}" height="${design.height}" fill="#000000"/>${panels}${showGrid ? `<g stroke="#181915" stroke-opacity="0.22" stroke-width="0.012" stroke-dasharray="0.035 0.05">${verticalLines}${horizontalLines}</g>` : ''}</g></svg>`
 }
 
 function download(blob: Blob, filename: string): void {

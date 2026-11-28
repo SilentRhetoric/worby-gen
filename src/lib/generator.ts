@@ -3,6 +3,7 @@ import { getComponentLimits, isValidComponentLimit } from './componentLimits'
 import { generateMondrianComponents } from './mondrian'
 import {
   COLORS,
+  TEXTURES,
   type ColorId,
   type ColorRule,
   type Design,
@@ -156,6 +157,11 @@ export function validateSettings(settings: GeneratorSettings): string[] {
     settings.mode !== 'mondrian'
   )
     errors.push('Choose Balanced or Mondrian generation mode.')
+  if (
+    settings.texturesEnabled !== undefined &&
+    typeof settings.texturesEnabled !== 'boolean'
+  )
+    errors.push('Textures must be enabled or disabled.')
   if (typeof settings.seed !== 'string')
     errors.push(
       'The seed must be text. Clear the seed field to generate a new one.',
@@ -393,6 +399,10 @@ export function generateDesign(settings: GeneratorSettings): GenerationResult {
   }
   const flipX = random() < 0.5
   const flipY = random() < 0.5
+  // Keep the texture stream separate so adding surfaces never changes the
+  // composition, color quotas, or legacy seed output.
+  const textureRandom = randomFromSeed(`textures:${settings.seed}`)
+  const texturesEnabled = settings.texturesEnabled ?? false
   return {
     design: {
       mode,
@@ -400,8 +410,12 @@ export function generateDesign(settings: GeneratorSettings): GenerationResult {
       height,
       maxComponentWidth: maxWidth,
       maxComponentHeight: maxHeight,
+      texturesEnabled,
       components: best.map((component) => ({
         ...component,
+        texture: texturesEnabled
+          ? TEXTURES[Math.floor(textureRandom() * TEXTURES.length)].id
+          : 'smooth',
         x: flipX ? width - component.x - component.width : component.x,
         y: flipY ? height - component.y - component.height : component.y,
       })),

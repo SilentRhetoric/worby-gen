@@ -1,7 +1,9 @@
 import { generateDesign, validateSettings } from './generator'
+import { restoreTextureSetting } from './editorHistory'
 import { getComponentLimits, MAX_COMPONENT_DIMENSION } from './componentLimits'
 import {
   COLORS,
+  TEXTURES,
   DEFAULT_SETTINGS,
   type ColorId,
   type ColorRule,
@@ -9,6 +11,7 @@ import {
   type GenerationMode,
   type GeneratorSettings,
   type WallComponent,
+  type TextureId,
 } from './types'
 
 export const STORAGE_KEY = 'worby-generator-v1'
@@ -114,6 +117,8 @@ function readSettings(value: unknown): GeneratorSettings | null {
   if (!isRecord(value)) return null
   const { width, height, seed, colorRules } = value
   const mode = readMode(value.mode)
+  const texturesEnabled =
+    value.texturesEnabled === undefined ? false : value.texturesEnabled
   const componentLimits = readComponentLimits(value)
   if (
     !isFiniteNumber(width) ||
@@ -121,6 +126,7 @@ function readSettings(value: unknown): GeneratorSettings | null {
     !isShortText(seed) ||
     !isRecord(colorRules) ||
     !mode ||
+    typeof texturesEnabled !== 'boolean' ||
     !componentLimits
   )
     return null
@@ -144,6 +150,7 @@ function readSettings(value: unknown): GeneratorSettings | null {
     mode,
     seed,
     colorRules: rules,
+    texturesEnabled,
     maxComponentWidth: capLegacyLimit(componentLimits.maxComponentWidth),
     maxComponentHeight: capLegacyLimit(componentLimits.maxComponentHeight),
   }
@@ -153,12 +160,15 @@ function readDesign(value: unknown): Design | null {
   if (!isRecord(value)) return null
   const { width, height, seed } = value
   const mode = readMode(value.mode)
+  const texturesEnabled =
+    value.texturesEnabled === undefined ? false : value.texturesEnabled
   const componentLimits = readComponentLimits(value)
   if (
     !isGridDimension(width) ||
     !isGridDimension(height) ||
     !isShortText(seed) ||
     !mode ||
+    typeof texturesEnabled !== 'boolean' ||
     !componentLimits ||
     !isGridDimension(componentLimits.maxComponentWidth) ||
     !isGridDimension(componentLimits.maxComponentHeight) ||
@@ -180,6 +190,8 @@ function readDesign(value: unknown): Design | null {
       height: panelHeight,
       color,
     } = component
+    const texture =
+      component.texture === undefined ? 'smooth' : component.texture
     if (
       typeof id !== 'string' ||
       !componentId.test(id) ||
@@ -196,7 +208,9 @@ function readDesign(value: unknown): Design | null {
       y < 0 ||
       x + panelWidth > width ||
       y + panelHeight > height ||
-      !COLORS.some(({ id: colorId }) => colorId === color)
+      !COLORS.some(({ id: colorId }) => colorId === color) ||
+      !TEXTURES.some(({ id: textureId }) => textureId === texture) ||
+      (!texturesEnabled && texture !== 'smooth')
     )
       return null
 
@@ -215,6 +229,7 @@ function readDesign(value: unknown): Design | null {
       width: panelWidth,
       height: panelHeight,
       color: color as ColorId,
+      texture: texture as TextureId,
     })
   }
   if (occupied.size !== width * height) return null
@@ -227,6 +242,7 @@ function readDesign(value: unknown): Design | null {
     mode,
     maxComponentWidth,
     maxComponentHeight,
+    texturesEnabled,
     components: subdivideLegacyComponents(
       components,
       maxComponentWidth,
@@ -243,7 +259,7 @@ function readState(value: unknown): SavedState | null {
   if (!design || !settings || !isShortText(seedInput)) return null
   return {
     design,
-    settings,
+    settings: restoreTextureSetting(settings, design),
     seedInput,
     showGrid: value.showGrid !== false,
     dirty:
@@ -251,6 +267,7 @@ function readState(value: unknown): SavedState | null {
       settings.width !== design.width ||
       settings.height !== design.height ||
       settings.mode !== design.mode ||
+      settings.texturesEnabled !== design.texturesEnabled ||
       settings.maxComponentWidth !== design.maxComponentWidth ||
       settings.maxComponentHeight !== design.maxComponentHeight ||
       validateSettings(settings).length > 0,

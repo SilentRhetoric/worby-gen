@@ -17,11 +17,11 @@ const steps = [
   },
   {
     title: 'Make it yours',
-    text: 'Generate a design, then select components to recolor them. Use the toolbar to flip or rotate the canvas. Undo restores the previous design. Recoloring may change the color balance. Export a PNG or SVG when it feels right.',
+    text: 'Generate a design, then select components to change their color or texture independently. Use the toolbar to flip or rotate the canvas. Undo restores the previous design. Recoloring may change the color balance. Textures stay visible in PNG and SVG exports.',
   },
   {
     title: 'Choose component sizes',
-    text: 'Set the maximum width and height of each component from 1 to 5 grid units. Defaults are 4 × 4. The limits apply horizontally and vertically as shown on the canvas. Select Generate to apply changes in either mode.',
+    text: 'Set component width and height limits from 1 to 5 grid units (default 4 × 4). Turn on Textures, then Generate to mix Smooth and nine FINE finishes, independently of color. Turn textures off to make every component smooth immediately. Undo restores them.',
   },
   {
     title: 'Save and reproduce your design',

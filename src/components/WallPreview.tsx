@@ -1,5 +1,11 @@
 import { useId, type KeyboardEvent } from 'react'
 import { COLORS, type Design, type WallComponent } from '../lib/types'
+import {
+  getComponentTexture,
+  getTextureName,
+  TextureDefinitions,
+  textureFill,
+} from '../lib/textures'
 
 export interface WallPreviewProps {
   design: Design
@@ -51,6 +57,7 @@ export function WallPreview({
   const titleId = useId()
   const descriptionId = useId()
   const gradientId = useId().replaceAll(':', '')
+  const texturePrefix = `wall-texture-${useId().replaceAll(':', '')}`
 
   function handleKey(
     event: KeyboardEvent<SVGGElement>,
@@ -96,10 +103,16 @@ export function WallPreview({
           WORBY wall design, {design.width} by {design.height} units
         </title>
         <desc id={descriptionId}>
-          Select a component to change its color. Use arrow keys to move between
-          components.
+          Select a component to change its color or texture. Use arrow keys to
+          move between components.
         </desc>
         <defs>
+          <TextureDefinitions
+            idPrefix={texturePrefix}
+            textures={design.components.map((component) =>
+              getComponentTexture(design, component),
+            )}
+          />
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#fff" stopOpacity="0.065" />
             <stop offset="75%" stopColor="#fff" stopOpacity="0" />
@@ -117,6 +130,7 @@ export function WallPreview({
           />
           {design.components.map((component, index) => {
             const selected = selectedId === component.id
+            const texture = getComponentTexture(design, component)
             return (
               <g
                 id={`${titleId}-component-${component.id}`}
@@ -125,7 +139,7 @@ export function WallPreview({
                 role="button"
                 tabIndex={selected || (!selectedId && index === 0) ? 0 : -1}
                 aria-pressed={selected}
-                aria-label={`Component ${index + 1}: ${component.color}, ${component.width} by ${component.height} units, column ${component.x + 1}, row ${component.y + 1}`}
+                aria-label={`Component ${index + 1}: ${component.color}, ${getTextureName(texture)} texture, ${component.width} by ${component.height} units, column ${component.x + 1}, row ${component.y + 1}`}
                 onClick={(event) => {
                   event.currentTarget.focus({ preventScroll: true })
                   onSelect(component.id)
@@ -148,6 +162,17 @@ export function WallPreview({
                     height={component.height - inset * 2}
                     fill={`url(#${gradientId})`}
                     pointerEvents="none"
+                  />
+                )}
+                {texture !== 'smooth' && (
+                  <rect
+                    x={component.x + inset}
+                    y={component.y + inset}
+                    width={component.width - inset * 2}
+                    height={component.height - inset * 2}
+                    fill={textureFill(texturePrefix, texture)}
+                    pointerEvents="none"
+                    aria-hidden="true"
                   />
                 )}
                 <path

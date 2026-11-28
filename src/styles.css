@@ -30,13 +30,15 @@ body {
   height: 100dvh;
 }
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
 }
 button,
 a,
 input,
+select,
 summary {
   -webkit-tap-highlight-color: transparent;
 }
@@ -62,12 +64,14 @@ a {
 }
 button,
 input,
+select,
 a,
 summary {
   outline-offset: 2px;
 }
 button:focus-visible,
 input:focus-visible,
+select:focus-visible,
 a:focus-visible,
 summary:focus-visible {
   outline: 2px solid #2453b7;
@@ -301,6 +305,61 @@ main {
   color: var(--muted);
   font-size: 9px;
   margin-top: 6px;
+}
+.texture-settings {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.texture-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.texture-switch {
+  appearance: none;
+  flex-shrink: 0;
+  width: 30px;
+  height: 18px;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--control-line);
+  border-radius: 12px;
+  background: #e2e5dc;
+  cursor: pointer;
+}
+.texture-switch::before {
+  content: '';
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #505849;
+}
+.texture-switch:checked {
+  background: #2d3427;
+}
+.texture-switch:checked::before {
+  transform: translateX(12px);
+  background: #fff;
+}
+.texture-switch:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.texture-pack-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 9px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .color-table {
   margin-top: 9px;
@@ -627,6 +686,7 @@ input[aria-invalid='true'] {
 }
 .component-editor {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 6px 8px;
@@ -652,6 +712,31 @@ input[aria-invalid='true'] {
   align-items: center;
   gap: 6px;
   margin-left: auto;
+}
+.texture-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.texture-picker > svg {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--control-line);
+  border-radius: 2px;
+}
+.texture-picker select {
+  max-width: 120px;
+  height: 28px;
+  padding: 0 5px;
+  border: 1px solid var(--control-line);
+  border-radius: 2px;
+  background: #fff;
+  color: #272923;
+}
+.texture-picker select:disabled {
+  opacity: 0.5;
 }
 .edit-swatch {
   height: 26px;
@@ -1086,7 +1171,7 @@ input[aria-invalid='true'] {
     margin-bottom: 6px;
   }
 }
-@media (max-width: 760px), (max-height: 800px) {
+@media (max-width: 760px), (max-height: 860px) {
   .workspace {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1158,7 +1243,7 @@ input[aria-invalid='true'] {
     gap: 4px;
   }
   .stepper button {
-    width: 20px;
+    width: 24px;
   }
 }
 @media (max-height: 700px) {
@@ -1437,8 +1522,24 @@ input[aria-invalid='true'] {
   }
   button:focus-visible,
   input:focus-visible,
+  select:focus-visible,
   a:focus-visible {
     outline-color: Highlight;
+  }
+}
+@media (forced-colors: active) {
+  .texture-switch {
+    background: Canvas;
+    border-color: ButtonText;
+  }
+  .texture-switch::before {
+    background: ButtonText;
+  }
+  .texture-switch:checked {
+    background: Highlight;
+  }
+  .texture-switch:checked::before {
+    background: HighlightText;
   }
 }
 .help-dialog.paginated {
@@ -1501,7 +1602,7 @@ input[aria-invalid='true'] {
 .generate-button[aria-disabled='true']:hover {
   background: #2d3427;
 }
-@media (max-height: 380px) {
+@media (max-width: 380px), (max-height: 500px) {
   .controls:popover-open {
     grid-template-columns: minmax(0, 1fr);
   }
