@@ -26,7 +26,7 @@ export function renderDesignSvg(design: Design, showGrid: boolean): string {
     { length: design.height - 1 },
     (_, i) => `<line x1="0" y1="${i + 1}" x2="${design.width}" y2="${i + 1}"/>`,
   ).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${viewWidth} ${viewHeight}"><title>WORBY wall design, ${design.width} by ${design.height} units</title><rect width="${viewWidth}" height="${viewHeight}" fill="#f7f6f2"/><g transform="translate(${margin} ${margin})"><rect width="${design.width}" height="${design.height}" fill="#a9a79e"/>${panels}${showGrid ? `<g stroke="#181915" stroke-opacity="0.22" stroke-width="0.012" stroke-dasharray="0.035 0.05">${verticalLines}${horizontalLines}</g>` : ''}</g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${viewWidth} ${viewHeight}"><title>WORBY wall design, ${design.width} by ${design.height} units</title><rect width="${viewWidth}" height="${viewHeight}" fill="#f7f6f2"/><g transform="translate(${margin} ${margin})"><rect width="${design.width}" height="${design.height}" fill="#000000"/>${panels}${showGrid ? `<g stroke="#181915" stroke-opacity="0.22" stroke-width="0.012" stroke-dasharray="0.035 0.05">${verticalLines}${horizontalLines}</g>` : ''}</g></svg>`
 }
 
 function download(blob: Blob, filename: string): void {

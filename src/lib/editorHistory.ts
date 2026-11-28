@@ -1,4 +1,5 @@
 import { COLORS, type Design, type GeneratorSettings } from './types'
+import { getComponentLimits } from './componentLimits'
 
 export interface AppliedInputs {
   settings: GeneratorSettings
@@ -12,12 +13,18 @@ export interface HistoryEntry {
   settings: GeneratorSettings
   seedInput: string
   appliedInputs?: AppliedInputs | null
+  /** Settings changed by the action itself, such as a canvas rotation. */
+  settingsAfter?: GeneratorSettings
 }
 
 function sameRules(a: GeneratorSettings, b: GeneratorSettings): boolean {
+  const aLimits = getComponentLimits(a)
+  const bLimits = getComponentLimits(b)
   return (
     a.width === b.width &&
     a.height === b.height &&
+    aLimits.maxWidth === bLimits.maxWidth &&
+    aLimits.maxHeight === bLimits.maxHeight &&
     (a.mode ?? 'balanced') === (b.mode ?? 'balanced') &&
     COLORS.every(
       ({ id }) =>
@@ -61,19 +68,26 @@ export function appendHistory(
   return [...history.slice(-19), entry]
 }
 
-/** Undo restores the design while retaining rules the user is still editing. */
+/** Undo restores action-owned settings unless the user has edited them since. */
 export function restoreHistoryEntry(
   entry: HistoryEntry,
   settings: GeneratorSettings,
   seedInput: string,
-): Pick<HistoryEntry, 'design' | 'edited' | 'dirty'> & {
+): Pick<HistoryEntry, 'design' | 'edited' | 'dirty' | 'settings'> & {
   appliedInputs: AppliedInputs | null
 } {
   const appliedInputs = getAppliedInputs(entry)
+  const restoredSettings =
+    entry.settingsAfter &&
+    sameRules(entry.settingsAfter, settings) &&
+    entry.settingsAfter.seed === settings.seed
+      ? entry.settings
+      : settings
   return {
     design: entry.design,
     edited: entry.edited,
-    dirty: hasPendingChanges(appliedInputs, settings, seedInput),
+    settings: restoredSettings,
+    dirty: hasPendingChanges(appliedInputs, restoredSettings, seedInput),
     appliedInputs,
   }
 }

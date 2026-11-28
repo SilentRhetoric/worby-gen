@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { generateMondrianComponents } from './mondrian'
+import {
+  getComponentLimits,
+  type ComponentSizeSettings,
+} from './componentLimits'
 import { COLORS, type ColorId, type WallComponent } from './types'
 
 function randomFromSeed(seed: number) {
@@ -15,7 +19,9 @@ function assertValid(
   height: number,
   targets: Record<ColorId, number>,
   components: WallComponent[],
+  sizeSettings: ComponentSizeSettings = {},
 ) {
+  const { maxWidth, maxHeight } = getComponentLimits(sizeSettings)
   const cells: Array<ColorId | undefined> = Array(width * height)
   const counts = { white: 0, black: 0, red: 0, blue: 0, yellow: 0 }
   expect(new Set(components.map((component) => component.id)).size).toBe(
@@ -31,8 +37,8 @@ function assertValid(
     expect(component.y).toBeGreaterThanOrEqual(0)
     expect(component.width).toBeGreaterThanOrEqual(1)
     expect(component.height).toBeGreaterThanOrEqual(1)
-    expect(component.width).toBeLessThanOrEqual(4)
-    expect(component.height).toBeLessThanOrEqual(4)
+    expect(component.width).toBeLessThanOrEqual(maxWidth)
+    expect(component.height).toBeLessThanOrEqual(maxHeight)
     expect(component.x + component.width).toBeLessThanOrEqual(width)
     expect(component.y + component.height).toBeLessThanOrEqual(height)
     for (let y = component.y; y < component.y + component.height; y++)
@@ -83,6 +89,58 @@ function largestColorRegion(
 
 describe('Mondrian field composition', () => {
   const signature = { white: 48, black: 36, red: 12, blue: 12, yellow: 12 }
+
+  it('changes module seams while retaining the same colored fields', () => {
+    const original = generateMondrianComponents(
+      12,
+      10,
+      signature,
+      randomFromSeed(42),
+    )
+    const limits = { maxComponentWidth: 2, maxComponentHeight: 5 }
+    const resized = generateMondrianComponents(
+      12,
+      10,
+      signature,
+      randomFromSeed(42),
+      limits,
+    )
+    const originalCells = assertValid(12, 10, signature, original)
+    const resizedCells = assertValid(12, 10, signature, resized, limits)
+    expect(resizedCells).toEqual(originalCells)
+    expect(resized).not.toEqual(original)
+  })
+
+  it('uses the requested limits on the single-color fast path', () => {
+    const targets = { white: 120, black: 0, red: 0, blue: 0, yellow: 0 }
+    const limits = { maxComponentWidth: 5, maxComponentHeight: 5 }
+    const components = generateMondrianComponents(
+      12,
+      10,
+      targets,
+      randomFromSeed(1),
+      limits,
+    )
+    assertValid(12, 10, targets, components, limits)
+    expect(components).toHaveLength(6)
+    expect(components.some(({ height }) => height === 5)).toBe(true)
+  })
+
+  it.each([0, 6, 20])(
+    'rejects direct component limit %i on either axis',
+    (invalid) => {
+      for (const field of [
+        'maxComponentWidth',
+        'maxComponentHeight',
+      ] as const) {
+        expect(() =>
+          generateMondrianComponents(12, 10, signature, randomFromSeed(1), {
+            [field]: invalid,
+          }),
+        ).toThrow('Maximum component width and height')
+      }
+    },
+  )
 
   it('covers the wall with printable components while preserving every color budget', () => {
     for (let seed = 1; seed <= 12; seed++)

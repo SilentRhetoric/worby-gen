@@ -32,6 +32,34 @@ function undoPoint(): HistoryEntry {
   }
 }
 
+function rectangularUndoPoint(): HistoryEntry {
+  const original = undoPoint()
+  const settings = {
+    ...original.settings,
+    width: 6,
+    height: 4,
+    maxComponentWidth: 3,
+    maxComponentHeight: 2,
+  }
+  return {
+    ...original,
+    settings,
+    design: {
+      ...original.design,
+      width: 6,
+      height: 4,
+      maxComponentWidth: 3,
+      maxComponentHeight: 2,
+      components: [
+        { id: 'a', x: 0, y: 0, width: 3, height: 2, color: 'white' },
+        { id: 'b', x: 3, y: 0, width: 3, height: 2, color: 'white' },
+        { id: 'c', x: 0, y: 2, width: 3, height: 2, color: 'white' },
+        { id: 'd', x: 3, y: 2, width: 3, height: 2, color: 'white' },
+      ],
+    },
+  }
+}
+
 describe('editor undo history', () => {
   it('undoes the first recolor back to an unedited, applied design', () => {
     const original = undoPoint()
@@ -68,6 +96,18 @@ describe('editor undo history', () => {
       'grid height',
       (settings: GeneratorSettings) => {
         settings.height += 1
+      },
+    ],
+    [
+      'maximum component width',
+      (settings: GeneratorSettings) => {
+        settings.maxComponentWidth = 5
+      },
+    ],
+    [
+      'maximum component height',
+      (settings: GeneratorSettings) => {
+        settings.maxComponentHeight = 2
       },
     ],
     [
@@ -122,11 +162,35 @@ describe('editor undo history', () => {
     expect(restoreHistoryEntry(original, currentSettings, '').dirty).toBe(false)
   })
 
+  it('treats missing legacy component limits as explicit four-unit limits', () => {
+    const original = undoPoint()
+    delete original.settings.maxComponentWidth
+    delete original.settings.maxComponentHeight
+    const currentSettings = {
+      ...original.settings,
+      maxComponentWidth: 4,
+      maxComponentHeight: 4,
+    }
+    expect(restoreHistoryEntry(original, currentSettings, '').dirty).toBe(false)
+  })
+
   it.each([
     [
       'dimension',
       (settings: GeneratorSettings) => {
         settings.width = 18
+      },
+    ],
+    [
+      'component width',
+      (settings: GeneratorSettings) => {
+        settings.maxComponentWidth = 5
+      },
+    ],
+    [
+      'component height',
+      (settings: GeneratorSettings) => {
+        settings.maxComponentHeight = 1
       },
     ],
     [
@@ -221,6 +285,35 @@ describe('editor undo history', () => {
     expect(restored.appliedInputs).toBe(appliedInputs)
   })
 
+  it('restores the original component limits as the undo baseline after size edits', () => {
+    const original = undoPoint()
+    const appliedInputs = getAppliedInputs(original)
+    const capturedWithPendingEdit = {
+      ...original,
+      dirty: true,
+      settings: {
+        ...original.settings,
+        maxComponentWidth: 2,
+        maxComponentHeight: 5,
+      },
+      appliedInputs,
+    }
+    const pending = restoreHistoryEntry(
+      capturedWithPendingEdit,
+      capturedWithPendingEdit.settings,
+      '',
+    )
+    expect(pending.dirty).toBe(true)
+    expect(pending.appliedInputs).toBe(appliedInputs)
+    const cancelled = restoreHistoryEntry(
+      capturedWithPendingEdit,
+      original.settings,
+      '',
+    )
+    expect(cancelled.dirty).toBe(false)
+    expect(cancelled.edited).toBe(false)
+  })
+
   it('compares later edits against the request that completed asynchronous generation', () => {
     const capturedRequest = structuredClone(DEFAULT_SETTINGS)
     const applied = { settings: capturedRequest, seedInput: 'request-seed' }
@@ -230,6 +323,167 @@ describe('editor undo history', () => {
     expect(hasPendingChanges(applied, capturedRequest, 'request-seed')).toBe(
       false,
     )
+  })
+
+  it('restores canvas dimensions and component limits when undoing a quarter turn', () => {
+    const original = rectangularUndoPoint()
+    const settingsAfter = {
+      ...original.settings,
+      width: 4,
+      height: 6,
+      maxComponentWidth: 2,
+      maxComponentHeight: 3,
+    }
+    const entry = { ...original, settingsAfter }
+    const restored = restoreHistoryEntry(entry, settingsAfter, '')
+    expect(restored.settings).toBe(original.settings)
+    expect(restored.design).toBe(original.design)
+    expect(restored.edited).toBe(false)
+    expect(restored.dirty).toBe(false)
+  })
+
+  it.each([
+    ['canvas width', { width: 7 }],
+    ['component height', { maxComponentHeight: 5 }],
+    ['generation mode', { mode: 'mondrian' as const }],
+    ['settings seed', { seed: 'later-seed' }],
+  ])('preserves a later %s edit when undoing rotation', (_name, edit) => {
+    const original = rectangularUndoPoint()
+    const settingsAfter = {
+      ...original.settings,
+      width: 4,
+      height: 6,
+      maxComponentWidth: 2,
+      maxComponentHeight: 3,
+    }
+    const currentSettings = { ...settingsAfter, ...edit }
+    const restored = restoreHistoryEntry(
+      { ...original, settingsAfter },
+      currentSettings,
+      '',
+    )
+    expect(restored.settings).toBe(currentSettings)
+    expect(restored.design).toBe(original.design)
+    expect(restored.dirty).toBe(true)
+  })
+
+  it('retains later color rule edits rather than restoring pre-rotation settings', () => {
+    const original = rectangularUndoPoint()
+    const settingsAfter = {
+      ...original.settings,
+      width: 4,
+      height: 6,
+      maxComponentWidth: 2,
+      maxComponentHeight: 3,
+    }
+    const currentSettings = structuredClone(settingsAfter)
+    currentSettings.colorRules.white.min = 90
+    const restored = restoreHistoryEntry(
+      { ...original, settingsAfter },
+      currentSettings,
+      '',
+    )
+    expect(restored.settings).toBe(currentSettings)
+    expect(restored.settings.colorRules.white.min).toBe(90)
+    expect(restored.dirty).toBe(true)
+  })
+
+  it('restores rotation-owned dimensions while preserving a later seed draft', () => {
+    const original = rectangularUndoPoint()
+    const settingsAfter = {
+      ...original.settings,
+      width: 4,
+      height: 6,
+      maxComponentWidth: 2,
+      maxComponentHeight: 3,
+    }
+    const restored = restoreHistoryEntry(
+      { ...original, settingsAfter },
+      settingsAfter,
+      'next-seed',
+    )
+    expect(restored.settings).toBe(original.settings)
+    expect(restored.dirty).toBe(true)
+    expect(
+      hasPendingChanges(restored.appliedInputs, restored.settings, ''),
+    ).toBe(false)
+  })
+
+  it('restores orientation settings through consecutive rotation undo points', () => {
+    const original = rectangularUndoPoint()
+    const settingsAfter = {
+      ...original.settings,
+      width: 4,
+      height: 6,
+      maxComponentWidth: 2,
+      maxComponentHeight: 3,
+    }
+    const first = { ...original, settingsAfter }
+    const second: HistoryEntry = {
+      ...original,
+      edited: true,
+      settings: settingsAfter,
+      settingsAfter: original.settings,
+      appliedInputs: { settings: settingsAfter, seedInput: '' },
+      design: {
+        ...original.design,
+        width: 4,
+        height: 6,
+        maxComponentWidth: 2,
+        maxComponentHeight: 3,
+        components: [
+          { id: 'a', x: 2, y: 0, width: 2, height: 3, color: 'white' },
+          { id: 'b', x: 2, y: 3, width: 2, height: 3, color: 'white' },
+          { id: 'c', x: 0, y: 0, width: 2, height: 3, color: 'white' },
+          { id: 'd', x: 0, y: 3, width: 2, height: 3, color: 'white' },
+        ],
+      },
+    }
+    const once = restoreHistoryEntry(second, original.settings, '')
+    expect(once.settings).toBe(settingsAfter)
+    expect(once.design).toBe(second.design)
+    expect(once.edited).toBe(true)
+    expect(once.dirty).toBe(false)
+    const twice = restoreHistoryEntry(first, once.settings, '')
+    expect(twice.settings).toBe(original.settings)
+    expect(twice.design).toBe(original.design)
+    expect(twice.edited).toBe(false)
+    expect(twice.dirty).toBe(false)
+  })
+
+  it('retains invalid pending input edits across rotation undo', () => {
+    const original = rectangularUndoPoint()
+    const appliedInputs = getAppliedInputs(original)
+    const pendingSettings = { ...original.settings, width: 0 }
+    const settingsAfter = {
+      ...pendingSettings,
+      width: 4,
+      height: 0,
+      maxComponentWidth: 2,
+      maxComponentHeight: 3,
+    }
+    const restored = restoreHistoryEntry(
+      {
+        ...original,
+        dirty: true,
+        settings: pendingSettings,
+        appliedInputs,
+        settingsAfter,
+      },
+      settingsAfter,
+      '',
+    )
+    expect(restored.settings).toBe(pendingSettings)
+    expect(restored.appliedInputs).toBe(appliedInputs)
+    expect(restored.dirty).toBe(true)
+  })
+
+  it('preserves current settings for undo points without action-owned settings', () => {
+    const original = rectangularUndoPoint()
+    const currentSettings = { ...original.settings, height: 8 }
+    const restored = restoreHistoryEntry(original, currentSettings, '')
+    expect(restored.settings).toBe(currentSettings)
+    expect(restored.dirty).toBe(true)
   })
 
   it('retains only the newest twenty undo points without changing the old stack', () => {

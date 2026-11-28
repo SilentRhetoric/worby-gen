@@ -1,4 +1,5 @@
 import { improveComposition } from './composition'
+import { getComponentLimits, isValidComponentLimit } from './componentLimits'
 import { generateMondrianComponents } from './mondrian'
 import {
   COLORS,
@@ -162,6 +163,12 @@ export function validateSettings(settings: GeneratorSettings): string[] {
   if (!isValidGrid(settings.width, settings.height)) {
     errors.push('Grid width and height must be whole numbers between 1 and 20.')
   }
+  const { maxWidth, maxHeight } = getComponentLimits(settings)
+  if (!isValidComponentLimit(maxWidth) || !isValidComponentLimit(maxHeight)) {
+    errors.push(
+      'Maximum component width and height must be whole numbers between 1 and 5.',
+    )
+  }
   for (const { id, name } of COLORS) {
     const rule = settings.colorRules?.[id]
     if (!isValidColorRule(rule)) {
@@ -252,12 +259,14 @@ function packComponents(
   height: number,
   targets: Record<ColorId, number>,
   random: () => number,
+  componentMaxWidth: number,
+  componentMaxHeight: number,
 ): WallComponent[] {
   const remaining = { ...targets }
   const totalArea = width * height
   const grid = new Uint8Array(totalArea)
-  const maxWidth = Math.min(width, 4)
-  const maxHeight = Math.min(height, 4)
+  const maxWidth = Math.min(width, componentMaxWidth)
+  const maxHeight = Math.min(height, componentMaxHeight)
   const components: WallComponent[] = []
   const scanColumns = random() < 0.5
   let cellsLeft = totalArea
@@ -354,16 +363,24 @@ export function generateDesign(settings: GeneratorSettings): GenerationResult {
   const random = randomFromSeed(settings.seed)
   const targets = allocateCells(settings, random)
   const { width, height } = settings
+  const { maxWidth, maxHeight } = getComponentLimits(settings)
   const mode = settings.mode ?? 'balanced'
   const activeColors = COLOR_IDS.filter((color) => targets[color] > 0).length
   const attempts = activeColors <= 1 ? 1 : width * height <= 25 ? 6 : 14
   let best: WallComponent[] = []
   let bestScore = Infinity
   if (mode === 'mondrian') {
-    best = generateMondrianComponents(width, height, targets, random)
+    best = generateMondrianComponents(width, height, targets, random, settings)
   } else {
     for (let attempt = 0; attempt < attempts; attempt++) {
-      const components = packComponents(width, height, targets, random)
+      const components = packComponents(
+        width,
+        height,
+        targets,
+        random,
+        maxWidth,
+        maxHeight,
+      )
       const score =
         activeColors <= 1
           ? 0
@@ -381,6 +398,8 @@ export function generateDesign(settings: GeneratorSettings): GenerationResult {
       mode,
       width,
       height,
+      maxComponentWidth: maxWidth,
+      maxComponentHeight: maxHeight,
       components: best.map((component) => ({
         ...component,
         x: flipX ? width - component.x - component.width : component.x,

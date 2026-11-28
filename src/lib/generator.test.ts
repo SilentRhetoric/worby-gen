@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { getComponentLimits } from './componentLimits'
 import {
   generateDesign,
   getColorAreas,
@@ -84,15 +85,16 @@ describe('shared generation input validation', () => {
 })
 
 function assertValidDesign(design: Design, settings: GeneratorSettings) {
+  const { maxWidth, maxHeight } = getComponentLimits(settings)
   const occupied = new Set<string>()
   expect(new Set(design.components.map((component) => component.id)).size).toBe(
     design.components.length,
   )
   for (const component of design.components) {
     expect(component.width).toBeGreaterThanOrEqual(1)
-    expect(component.width).toBeLessThanOrEqual(4)
+    expect(component.width).toBeLessThanOrEqual(maxWidth)
     expect(component.height).toBeGreaterThanOrEqual(1)
-    expect(component.height).toBeLessThanOrEqual(4)
+    expect(component.height).toBeLessThanOrEqual(maxHeight)
     expect(component.x).toBeGreaterThanOrEqual(0)
     expect(component.y).toBeGreaterThanOrEqual(0)
     expect(component.x + component.width).toBeLessThanOrEqual(settings.width)

@@ -16,6 +16,8 @@ export interface GeneratorSettings {
   mode?: GenerationMode
   width: number
   height: number
+  maxComponentWidth?: number
+  maxComponentHeight?: number
   colorRules: Record<ColorId, ColorRule>
   seed: string
 }
@@ -31,6 +33,8 @@ export interface Design {
   mode?: GenerationMode
   width: number
   height: number
+  maxComponentWidth?: number
+  maxComponentHeight?: number
   components: WallComponent[]
   seed: string
 }
@@ -42,6 +46,8 @@ export const DEFAULT_SETTINGS: GeneratorSettings = {
   mode: 'balanced',
   width: 12,
   height: 10,
+  maxComponentWidth: 4,
+  maxComponentHeight: 4,
   colorRules: {
     white: { min: 40, max: 40 },
     black: { min: 30, max: 30 },

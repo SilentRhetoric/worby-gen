@@ -1,4 +1,9 @@
 import { COLORS, type ColorId, type WallComponent } from './types'
+import {
+  getComponentLimits,
+  isValidComponentLimit,
+  type ComponentSizeSettings,
+} from './componentLimits'
 
 interface Rectangle {
   x: number
@@ -277,9 +282,9 @@ function planScore(
   )
 }
 
-/** Balanced spans avoid an unnecessary one-unit sliver beside a four-unit tile. */
-function printableSpans(length: number): number[] {
-  const count = Math.ceil(length / 4)
+/** Balanced spans avoid an unnecessary one-unit sliver beside a maximum-size tile. */
+function printableSpans(length: number, maximum: number): number[] {
+  const count = Math.ceil(length / maximum)
   const base = Math.floor(length / count)
   return Array.from(
     { length: count },
@@ -287,13 +292,17 @@ function printableSpans(length: number): number[] {
   )
 }
 
-function componentsFromFields(fields: Field[]): WallComponent[] {
+function componentsFromFields(
+  fields: Field[],
+  maxWidth: number,
+  maxHeight: number,
+): WallComponent[] {
   const components: WallComponent[] = []
   for (const field of fields) {
     let y = field.y
-    for (const height of printableSpans(field.height)) {
+    for (const height of printableSpans(field.height, maxHeight)) {
       let x = field.x
-      for (const width of printableSpans(field.width)) {
+      for (const width of printableSpans(field.width, maxWidth)) {
         components.push({
           id: `component-${components.length + 1}`,
           x,
@@ -320,7 +329,14 @@ export function generateMondrianComponents(
   height: number,
   targets: Record<ColorId, number>,
   random: () => number,
+  sizeSettings: ComponentSizeSettings = {},
 ): WallComponent[] {
+  const { maxWidth, maxHeight } = getComponentLimits(sizeSettings)
+  if (!isValidComponentLimit(maxWidth) || !isValidComponentLimit(maxHeight)) {
+    throw new Error(
+      'Maximum component width and height must be whole numbers between 1 and 5.',
+    )
+  }
   if (
     !Number.isInteger(width) ||
     width < 1 ||
@@ -339,9 +355,11 @@ export function generateMondrianComponents(
   }
   const active = COLORS.filter(({ id }) => targets[id] > 0)
   if (active.length === 1)
-    return componentsFromFields([
-      { x: 0, y: 0, width, height, color: active[0].id },
-    ])
+    return componentsFromFields(
+      [{ x: 0, y: 0, width, height, color: active[0].id }],
+      maxWidth,
+      maxHeight,
+    )
   const attempts = width * height <= 25 ? 5 : 10
   let best: Plan | undefined
   let bestScore = Infinity
@@ -353,5 +371,5 @@ export function generateMondrianComponents(
       bestScore = score
     }
   }
-  return componentsFromFields(best!.fields)
+  return componentsFromFields(best!.fields, maxWidth, maxHeight)
 }

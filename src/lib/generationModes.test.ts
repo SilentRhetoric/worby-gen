@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { getComponentLimits } from './componentLimits'
 import { generateDesign, getColorAreas, getColorUnitBounds } from './generator'
 import {
   COLORS,
@@ -9,6 +10,7 @@ import {
 } from './types'
 
 function assertPrintableCover(design: Design, settings: GeneratorSettings) {
+  const { maxWidth, maxHeight } = getComponentLimits(settings)
   const cells = new Map<number, string>()
   expect(new Set(design.components.map(({ id }) => id)).size).toBe(
     design.components.length,
@@ -20,9 +22,9 @@ function assertPrintableCover(design: Design, settings: GeneratorSettings) {
       ),
     ).toBe(true)
     expect(component.width).toBeGreaterThanOrEqual(1)
-    expect(component.width).toBeLessThanOrEqual(4)
+    expect(component.width).toBeLessThanOrEqual(maxWidth)
     expect(component.height).toBeGreaterThanOrEqual(1)
-    expect(component.height).toBeLessThanOrEqual(4)
+    expect(component.height).toBeLessThanOrEqual(maxHeight)
     expect(component.x).toBeGreaterThanOrEqual(0)
     expect(component.y).toBeGreaterThanOrEqual(0)
     expect(component.x + component.width).toBeLessThanOrEqual(settings.width)
@@ -259,3 +261,159 @@ describe('generation modes', () => {
     }
   })
 })
+
+describe.each(['balanced', 'mondrian'] as const)(
+  '%s component size limits',
+  (mode) => {
+    it('covers the maximum canvas at the smallest, asymmetric, and largest limits', () => {
+      for (const [maxComponentWidth, maxComponentHeight] of [
+        [1, 1],
+        [2, 5],
+        [5, 5],
+      ]) {
+        const settings: GeneratorSettings = {
+          ...DEFAULT_SETTINGS,
+          mode,
+          width: 20,
+          height: 20,
+          maxComponentWidth,
+          maxComponentHeight,
+          seed: 'maximum-wall-component-limits',
+        }
+        const result = generateDesign(settings)
+        expect(result.error).toBeUndefined()
+        assertPrintableCover(result.design!, settings)
+      }
+    })
+
+    it.each([
+      [1, 1],
+      [1, 5],
+      [5, 1],
+      [2, 5],
+      [5, 2],
+      [5, 5],
+    ])(
+      'fills the wall within independent %i×%i limits',
+      (maxWidth, maxHeight) => {
+        for (const seed of ['component-limits-a', 'component-limits-b']) {
+          const settings: GeneratorSettings = {
+            ...DEFAULT_SETTINGS,
+            mode,
+            maxComponentWidth: maxWidth,
+            maxComponentHeight: maxHeight,
+            seed,
+          }
+          const result = generateDesign(settings)
+          expect(result.error).toBeUndefined()
+          assertPrintableCover(result.design!, settings)
+          expect(result.design!.maxComponentWidth).toBe(maxWidth)
+          expect(result.design!.maxComponentHeight).toBe(maxHeight)
+          expect(getColorAreas(result.design!)).toEqual({
+            white: 48,
+            black: 36,
+            red: 12,
+            blue: 12,
+            yellow: 12,
+          })
+          if (maxWidth === 1 && maxHeight === 1) {
+            expect(result.design!.components).toHaveLength(120)
+          }
+        }
+      },
+    )
+
+    it('makes enlarged component limits useful without changing color budgets', () => {
+      const settings: GeneratorSettings = {
+        ...DEFAULT_SETTINGS,
+        mode,
+        maxComponentWidth: 5,
+        maxComponentHeight: 5,
+        colorRules: fixedPalette([100, 0, 0, 0, 0]),
+        seed: 'large-components',
+      }
+      const enlarged = generateDesign(settings)
+      const original = generateDesign({
+        ...settings,
+        maxComponentWidth: 4,
+        maxComponentHeight: 4,
+      })
+      expect(enlarged.error).toBeUndefined()
+      assertPrintableCover(enlarged.design!, settings)
+      expect(
+        enlarged.design!.components.some(
+          ({ width, height }) => width > 4 || height > 4,
+        ),
+      ).toBe(true)
+      expect(enlarged.design!.components.length).toBeLessThan(
+        original.design!.components.length,
+      )
+      expect(getColorAreas(enlarged.design!)).toEqual(
+        getColorAreas(original.design!),
+      )
+    })
+
+    it('preserves repeatability and the legacy 4×4 default', () => {
+      const settings = {
+        ...DEFAULT_SETTINGS,
+        mode,
+        seed: 'component-limit-compatibility',
+      }
+      const legacy = { ...settings }
+      delete legacy.maxComponentWidth
+      delete legacy.maxComponentHeight
+      expect(generateDesign(legacy)).toEqual(generateDesign(settings))
+
+      const asymmetric = {
+        ...settings,
+        maxComponentWidth: 2,
+        maxComponentHeight: 5,
+      }
+      expect(generateDesign(asymmetric)).toEqual(generateDesign(asymmetric))
+      expect(generateDesign(asymmetric).design!.components).not.toEqual(
+        generateDesign(settings).design!.components,
+      )
+    })
+
+    it('accepts limits larger than a small canvas without losing coverage', () => {
+      const settings: GeneratorSettings = {
+        ...DEFAULT_SETTINGS,
+        mode,
+        width: 3,
+        height: 5,
+        maxComponentWidth: 5,
+        maxComponentHeight: 5,
+      }
+      const result = generateDesign(settings)
+      expect(result.error).toBeUndefined()
+      assertPrintableCover(result.design!, settings)
+    })
+
+    it.each([
+      0,
+      -1,
+      6,
+      20,
+      21,
+      2.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      '4',
+      null,
+    ])('rejects invalid component limit %s on either axis', (invalid) => {
+      for (const field of [
+        'maxComponentWidth',
+        'maxComponentHeight',
+      ] as const) {
+        const settings = {
+          ...DEFAULT_SETTINGS,
+          mode,
+          [field]: invalid,
+        } as unknown as GeneratorSettings
+        const result = generateDesign(settings)
+        expect(result.design).toBeUndefined()
+        expect(result.error).toContain('Maximum component width and height')
+      }
+    })
+  },
+)

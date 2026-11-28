@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Layers3, X } from 'lucide-react'
 
-const SHORT_HELP = '(max-height: 600px)'
+const SHORT_HELP = '(max-height: 760px)'
 const steps = [
   {
     title: 'Choose a mode',
@@ -17,11 +17,11 @@ const steps = [
   },
   {
     title: 'Make it yours',
-    text: 'Generate a design, then select components to recolor them. Your edits may change the color balance. Export a PNG or SVG when it feels right.',
+    text: 'Generate a design, then select components to recolor them. Use the toolbar to flip or rotate the canvas. Undo restores the previous design. Recoloring may change the color balance. Export a PNG or SVG when it feels right.',
   },
   {
-    title: 'Every size. Every orientation.',
-    text: '1×1, 2×2, 1×2, 1×3, 2×3, 3×3, 1×4, 2×4, 3×4, and 4×4. Dimensions are grid units.',
+    title: 'Choose component sizes',
+    text: 'Set the maximum width and height of each component from 1 to 5 grid units. Defaults are 4 × 4. The limits apply horizontally and vertically as shown on the canvas. Select Generate to apply changes in either mode.',
   },
   {
     title: 'Save and reproduce your design',

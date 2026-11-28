@@ -1,4 +1,5 @@
 import { generateDesign, validateSettings } from './generator'
+import { getComponentLimits, MAX_COMPONENT_DIMENSION } from './componentLimits'
 import {
   COLORS,
   DEFAULT_SETTINGS,
@@ -14,6 +15,7 @@ export const STORAGE_KEY = 'worby-generator-v1'
 const MAX_RECORD_BYTES = 128 * 1024
 const MAX_TEXT_LENGTH = 80
 const componentId = /^[A-Za-z0-9_-]{1,80}$/
+const defaultComponentLimits = getComponentLimits({})
 
 export interface SavedState {
   settings: GeneratorSettings
@@ -53,16 +55,73 @@ function readMode(value: unknown): GenerationMode | null {
   return value === 'balanced' || value === 'mondrian' ? value : null
 }
 
+function readComponentLimits(value: Record<string, unknown>): {
+  maxComponentWidth: number
+  maxComponentHeight: number
+} | null {
+  const maxComponentWidth =
+    value.maxComponentWidth === undefined
+      ? defaultComponentLimits.maxWidth
+      : value.maxComponentWidth
+  const maxComponentHeight =
+    value.maxComponentHeight === undefined
+      ? defaultComponentLimits.maxHeight
+      : value.maxComponentHeight
+  if (!isFiniteNumber(maxComponentWidth) || !isFiniteNumber(maxComponentHeight))
+    return null
+  return { maxComponentWidth, maxComponentHeight }
+}
+
+/** The earlier size controls permitted whole-unit limits through twenty. */
+function capLegacyLimit(value: number): number {
+  return isGridDimension(value)
+    ? Math.min(value, MAX_COMPONENT_DIMENSION)
+    : value
+}
+
+function subdivideLegacyComponents(
+  components: WallComponent[],
+  maxWidth: number,
+  maxHeight: number,
+): WallComponent[] {
+  if (
+    components.every(
+      (component) =>
+        component.width <= maxWidth && component.height <= maxHeight,
+    )
+  )
+    return components
+
+  const resized: WallComponent[] = []
+  for (const component of components) {
+    for (let dy = 0; dy < component.height; dy += maxHeight) {
+      for (let dx = 0; dx < component.width; dx += maxWidth) {
+        resized.push({
+          ...component,
+          id: `component-${resized.length + 1}`,
+          x: component.x + dx,
+          y: component.y + dy,
+          width: Math.min(maxWidth, component.width - dx),
+          height: Math.min(maxHeight, component.height - dy),
+        })
+      }
+    }
+  }
+  return resized
+}
+
 function readSettings(value: unknown): GeneratorSettings | null {
   if (!isRecord(value)) return null
   const { width, height, seed, colorRules } = value
   const mode = readMode(value.mode)
+  const componentLimits = readComponentLimits(value)
   if (
     !isFiniteNumber(width) ||
     !isFiniteNumber(height) ||
     !isShortText(seed) ||
     !isRecord(colorRules) ||
-    !mode
+    !mode ||
+    !componentLimits
   )
     return null
 
@@ -79,18 +138,30 @@ function readSettings(value: unknown): GeneratorSettings | null {
     rules[id] = { min: rule.min, max: rule.max }
   }
   // Preserve finite, unfinished edits; semantic validation belongs to Generate.
-  return { width, height, mode, seed, colorRules: rules }
+  return {
+    width,
+    height,
+    mode,
+    seed,
+    colorRules: rules,
+    maxComponentWidth: capLegacyLimit(componentLimits.maxComponentWidth),
+    maxComponentHeight: capLegacyLimit(componentLimits.maxComponentHeight),
+  }
 }
 
 function readDesign(value: unknown): Design | null {
   if (!isRecord(value)) return null
   const { width, height, seed } = value
   const mode = readMode(value.mode)
+  const componentLimits = readComponentLimits(value)
   if (
     !isGridDimension(width) ||
     !isGridDimension(height) ||
     !isShortText(seed) ||
     !mode ||
+    !componentLimits ||
+    !isGridDimension(componentLimits.maxComponentWidth) ||
+    !isGridDimension(componentLimits.maxComponentHeight) ||
     !Array.isArray(value.components) ||
     value.components.length > width * height
   )
@@ -119,8 +190,8 @@ function readDesign(value: unknown): Design | null {
       !Number.isInteger(y) ||
       !isGridDimension(panelWidth) ||
       !isGridDimension(panelHeight) ||
-      panelWidth > 4 ||
-      panelHeight > 4 ||
+      panelWidth > componentLimits.maxComponentWidth ||
+      panelHeight > componentLimits.maxComponentHeight ||
       x < 0 ||
       y < 0 ||
       x + panelWidth > width ||
@@ -147,7 +218,21 @@ function readDesign(value: unknown): Design | null {
     })
   }
   if (occupied.size !== width * height) return null
-  return { width, height, seed, mode, components }
+  const maxComponentWidth = capLegacyLimit(componentLimits.maxComponentWidth)
+  const maxComponentHeight = capLegacyLimit(componentLimits.maxComponentHeight)
+  return {
+    width,
+    height,
+    seed,
+    mode,
+    maxComponentWidth,
+    maxComponentHeight,
+    components: subdivideLegacyComponents(
+      components,
+      maxComponentWidth,
+      maxComponentHeight,
+    ),
+  }
 }
 
 function readState(value: unknown): SavedState | null {
@@ -166,6 +251,8 @@ function readState(value: unknown): SavedState | null {
       settings.width !== design.width ||
       settings.height !== design.height ||
       settings.mode !== design.mode ||
+      settings.maxComponentWidth !== design.maxComponentWidth ||
+      settings.maxComponentHeight !== design.maxComponentHeight ||
       validateSettings(settings).length > 0,
     edited: value.edited === true,
   }

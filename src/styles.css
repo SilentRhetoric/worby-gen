@@ -457,6 +457,8 @@ input[aria-invalid='true'] {
 }
 .toolbar-actions {
   margin-left: auto;
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -496,6 +498,28 @@ input[aria-invalid='true'] {
 .zoom-controls .fit-button {
   border-left: 1px solid var(--line);
   margin-left: 3px;
+}
+.transform-controls {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding-left: 4px;
+  border-left: 1px solid var(--line);
+}
+.transform-controls button {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  padding: 0;
+  color: var(--muted);
+  border-radius: 2px;
+}
+.transform-controls button[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.35;
+}
+.transform-controls button[aria-disabled='true']:hover {
+  background: none;
 }
 .generate-button {
   display: flex;
@@ -1062,7 +1086,7 @@ input[aria-invalid='true'] {
     margin-bottom: 6px;
   }
 }
-@media (max-width: 760px), (max-height: 600px) {
+@media (max-width: 760px), (max-height: 800px) {
   .workspace {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1113,11 +1137,16 @@ input[aria-invalid='true'] {
   }
   .color-section {
     grid-column: 2;
-    grid-row: 3/5;
+    grid-row: 3/6;
+  }
+  .component-size-section {
+    grid-column: 1;
+    grid-row: 4;
+    border-right: 1px solid var(--line);
   }
   .seed-section {
     grid-column: 1;
-    grid-row: 4;
+    grid-row: 5;
     border-right: 1px solid var(--line);
   }
   .color-table-head,
@@ -1472,7 +1501,7 @@ input[aria-invalid='true'] {
 .generate-button[aria-disabled='true']:hover {
   background: #2d3427;
 }
-@media (max-width: 479px) and (max-height: 380px) {
+@media (max-height: 380px) {
   .controls:popover-open {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1502,8 +1531,14 @@ input[aria-invalid='true'] {
     border-right: 0;
   }
   .controls[data-rules-view='canvas'] .color-section,
+  .controls[data-rules-view='canvas'] .component-size-section,
+  .controls[data-rules-view='components'] .mode-section,
+  .controls[data-rules-view='components'] .grid-section,
+  .controls[data-rules-view='components'] .color-section,
+  .controls[data-rules-view='components'] .seed-section,
   .controls[data-rules-view='colors'] .mode-section,
   .controls[data-rules-view='colors'] .grid-section,
+  .controls[data-rules-view='colors'] .component-size-section,
   .controls[data-rules-view='colors'] .seed-section {
     display: none;
   }

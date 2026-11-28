@@ -8,6 +8,8 @@ function snapshot(): SavedState {
     settings: {
       width: 2,
       height: 1,
+      maxComponentWidth: 4,
+      maxComponentHeight: 4,
       mode: 'balanced',
       seed: 'saved-wall',
       colorRules: {
@@ -21,6 +23,8 @@ function snapshot(): SavedState {
     design: {
       width: 2,
       height: 1,
+      maxComponentWidth: 4,
+      maxComponentHeight: 4,
       mode: 'balanced',
       seed: 'saved-wall',
       components: [
@@ -33,6 +37,43 @@ function snapshot(): SavedState {
     dirty: false,
     edited: false,
   }
+}
+
+function largePanelState(width: number, height: number): SavedState {
+  const state = snapshot()
+  state.settings = {
+    ...state.settings,
+    width,
+    height,
+    maxComponentWidth: width,
+    maxComponentHeight: height,
+  }
+  for (const [color, rule] of Object.entries(state.settings.colorRules)) {
+    rule.min = rule.max = color === 'white' ? 100 : 0
+  }
+  state.design = {
+    ...state.design,
+    width,
+    height,
+    maxComponentWidth: width,
+    maxComponentHeight: height,
+    components: [
+      { id: 'component-1', x: 0, y: 0, width, height, color: 'white' },
+    ],
+  }
+  return state
+}
+
+function coloredCells(design: SavedState['design']): string[] {
+  const cells = Array<string>(design.width * design.height)
+  for (const panel of design.components) {
+    for (let y = panel.y; y < panel.y + panel.height; y++) {
+      for (let x = panel.x; x < panel.x + panel.width; x++) {
+        cells[y * design.width + x] = panel.color
+      }
+    }
+  }
+  return cells
 }
 
 function read(value: unknown) {
@@ -63,6 +104,183 @@ describe('saved compositions', () => {
     expect(restored.settings.mode).toBe('balanced')
     expect(restored.dirty).toBe(false)
   })
+
+  it('restores missing legacy component limits as four units on both axes', () => {
+    const state = snapshot()
+    delete state.settings.maxComponentWidth
+    delete state.settings.maxComponentHeight
+    delete state.design.maxComponentWidth
+    delete state.design.maxComponentHeight
+    const restored = read(state)
+    expect(restored.settings.maxComponentWidth).toBe(4)
+    expect(restored.settings.maxComponentHeight).toBe(4)
+    expect(restored.design.maxComponentWidth).toBe(4)
+    expect(restored.design.maxComponentHeight).toBe(4)
+    expect(restored.design.components).toEqual(state.design.components)
+    expect(restored.dirty).toBe(false)
+  })
+
+  it.each([
+    [5, 2],
+    [2, 5],
+    [5, 5],
+  ])(
+    'round-trips components larger than four units with %i×%i applied limits',
+    (width, height) => {
+      const state = largePanelState(width, height)
+      const setItem = vi.fn()
+      saveState(state, { setItem })
+      expect(setItem).toHaveBeenCalledOnce()
+      expect(loadState({ getItem: () => setItem.mock.calls[0][1] })).toEqual(
+        state,
+      )
+    },
+  )
+
+  it.each([
+    [7, 2],
+    [2, 7],
+    [7, 7],
+    [20, 20],
+  ])(
+    'migrates former %i×%i limits without losing the design',
+    (width, height) => {
+      const state = largePanelState(width, height)
+      state.seedInput = 'keep-this-seed'
+      const restored = read(state)
+      expect(restored.design.width).toBe(width)
+      expect(restored.design.height).toBe(height)
+      expect(restored.design.seed).toBe(state.design.seed)
+      expect(restored.settings.seed).toBe(state.settings.seed)
+      expect(restored.seedInput).toBe(state.seedInput)
+      expect(restored.settings.colorRules).toEqual(state.settings.colorRules)
+      expect(restored.settings.maxComponentWidth).toBe(Math.min(width, 5))
+      expect(restored.settings.maxComponentHeight).toBe(Math.min(height, 5))
+      expect(restored.design.maxComponentWidth).toBe(Math.min(width, 5))
+      expect(restored.design.maxComponentHeight).toBe(Math.min(height, 5))
+      expect(restored.dirty).toBe(false)
+      expect(new Set(restored.design.components.map(({ id }) => id)).size).toBe(
+        restored.design.components.length,
+      )
+      for (const component of restored.design.components) {
+        expect(component.width).toBeLessThanOrEqual(5)
+        expect(component.height).toBeLessThanOrEqual(5)
+      }
+      expect(coloredCells(restored.design)).toEqual(coloredCells(state.design))
+      expect(read(state)).toEqual(restored)
+      const setItem = vi.fn()
+      saveState(restored, { setItem })
+      expect(read(JSON.parse(setItem.mock.calls[0][1]))).toEqual(restored)
+    },
+  )
+
+  it('preserves colored cells and unique IDs when legacy pieces are subdivided', () => {
+    const state = largePanelState(7, 7)
+    state.settings.width = state.design.width = 8
+    state.settings.colorRules.white = { min: 87.5, max: 87.5 }
+    state.settings.colorRules.black = { min: 12.5, max: 12.5 }
+    state.design.components.push({
+      id: 'component-2',
+      x: 7,
+      y: 0,
+      width: 1,
+      height: 7,
+      color: 'black',
+    })
+    const restored = read(state)
+    expect(restored.design.seed).toBe(state.design.seed)
+    expect(coloredCells(restored.design)).toEqual(coloredCells(state.design))
+    expect(restored.design.components).toHaveLength(6)
+    expect(new Set(restored.design.components.map(({ id }) => id)).size).toBe(6)
+    expect(
+      restored.design.components.every(
+        ({ width, height }) => width <= 5 && height <= 5,
+      ),
+    ).toBe(true)
+  })
+
+  it('validates former geometry before attempting to split it', () => {
+    const state = largePanelState(7, 7)
+    state.design.maxComponentWidth = 6
+    expect(read(state).settings).toEqual(DEFAULT_SETTINGS)
+  })
+
+  it('caps former whole-unit settings while retaining invalid drafts for correction', () => {
+    for (const limit of [6, 7, 20]) {
+      const state = snapshot()
+      state.settings.maxComponentWidth = limit
+      state.settings.maxComponentHeight = limit
+      const restored = read(state)
+      expect(restored.settings.maxComponentWidth).toBe(5)
+      expect(restored.settings.maxComponentHeight).toBe(5)
+      expect(restored.design).toEqual(state.design)
+      expect(restored.dirty).toBe(true)
+    }
+  })
+
+  it('keeps the existing design when pending component limits are reduced', () => {
+    const state = largePanelState(5, 2)
+    state.settings.maxComponentWidth = 1
+    state.settings.maxComponentHeight = 1
+    const restored = read(state)
+    expect(restored.design).toEqual(state.design)
+    expect(restored.settings).toEqual(state.settings)
+    expect(restored.dirty).toBe(true)
+    const setItem = vi.fn()
+    saveState(restored, { setItem })
+    expect(loadState({ getItem: () => setItem.mock.calls[0][1] })).toEqual(
+      restored,
+    )
+  })
+
+  it.each(['maxComponentWidth', 'maxComponentHeight'] as const)(
+    'marks a changed %s as pending even if every existing component still fits',
+    (axis) => {
+      const state = snapshot()
+      state.settings[axis] = 3
+      const restored = read(state)
+      expect(restored.design).toEqual(state.design)
+      expect(restored.dirty).toBe(true)
+    },
+  )
+
+  it.each([0, -1, 1.5, 21])(
+    'preserves finite invalid component limit %s for correction',
+    (limit) => {
+      const state = snapshot()
+      state.settings.maxComponentWidth = limit
+      state.settings.maxComponentHeight = limit
+      const restored = read(state)
+      expect(restored.settings).toEqual(state.settings)
+      expect(restored.design).toEqual(state.design)
+      expect(restored.dirty).toBe(true)
+    },
+  )
+
+  it.each([0, 1.5, 21, null, '7'])(
+    'rejects invalid applied component limit %s',
+    (limit) => {
+      const state = largePanelState(5, 2)
+      const raw = {
+        ...state,
+        design: { ...state.design, maxComponentWidth: limit },
+      }
+      expect(read(raw).settings).toEqual(DEFAULT_SETTINGS)
+    },
+  )
+
+  it.each([
+    [5, 2],
+    [2, 5],
+  ])(
+    'rejects a %i×%i panel outside its applied component limits',
+    (width, height) => {
+      const state = largePanelState(width, height)
+      if (width > height) state.design.maxComponentWidth = width - 1
+      else state.design.maxComponentHeight = height - 1
+      expect(read(state).settings).toEqual(DEFAULT_SETTINGS)
+    },
+  )
 
   it('preserves finite invalid edits and marks them as unapplied', () => {
     const state = snapshot()

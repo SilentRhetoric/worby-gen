@@ -20,6 +20,12 @@ import { NumericInput } from './components/NumericInput'
 import { DimensionStepper } from './components/DimensionStepper'
 import { HelpDialog } from './components/HelpDialog'
 import { ExportMenu } from './components/ExportMenu'
+import { TransformControls } from './components/TransformControls'
+import {
+  transformDesign,
+  transformSettings,
+  type CanvasTransform,
+} from './lib/transforms'
 import {
   generateDesign,
   getColorAreas,
@@ -30,6 +36,10 @@ import {
 } from './lib/generator'
 import { exportDesignPng, exportDesignSvg } from './lib/export'
 import { loadState, saveState } from './lib/storage'
+import {
+  getComponentLimits,
+  MAX_COMPONENT_DIMENSION,
+} from './lib/componentLimits'
 import {
   appendHistory,
   getAppliedInputs,
@@ -45,7 +55,7 @@ import {
   type GenerationMode,
 } from './lib/types'
 
-const COMPACT_LAYOUT = '(max-width: 760px), (max-height: 600px)'
+const COMPACT_LAYOUT = '(max-width: 760px), (max-height: 800px)'
 const percentFormatter = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 8,
 })
@@ -80,7 +90,9 @@ export default function App() {
   const [isGenerating, setIsGenerating] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
-  const [rulesView, setRulesView] = useState<'canvas' | 'colors'>('canvas')
+  const [rulesView, setRulesView] = useState<
+    'canvas' | 'components' | 'colors'
+  >('canvas')
   const [compactLayout, setCompactLayout] = useState(
     () => window.matchMedia(COMPACT_LAYOUT).matches,
   )
@@ -97,6 +109,7 @@ export default function App() {
   const areas = getColorAreas(design)
   const totalArea = design.width * design.height
   const selected = design.components.find((c) => c.id === selectedId)
+  const componentLimits = getComponentLimits(settings)
   const minTotal = COLORS.reduce(
     (sum, color) => sum + settings.colorRules[color.id].min,
     0,
@@ -191,7 +204,7 @@ export default function App() {
     [],
   )
 
-  function rememberDesign() {
+  function rememberDesign(settingsAfter?: GeneratorSettings) {
     setHistory((previous) =>
       appendHistory(previous, {
         design,
@@ -200,6 +213,7 @@ export default function App() {
         settings,
         seedInput,
         appliedInputs,
+        settingsAfter,
       }),
     )
   }
@@ -271,10 +285,43 @@ export default function App() {
     setEdited(true)
   }
 
+  function transformCanvas(action: CanvasTransform) {
+    if (generationTimer.current !== null) return
+    const rotates =
+      action === 'rotate-clockwise' || action === 'rotate-counterclockwise'
+    const nextSettings = transformSettings(settings, action)
+    rememberDesign(rotates ? nextSettings : undefined)
+    setDesign(transformDesign(design, action))
+    if (rotates) {
+      settingsRevision.current++
+      setSettings(nextSettings)
+      setAppliedInputs((current) =>
+        current
+          ? {
+              ...current,
+              settings: transformSettings(current.settings, action),
+            }
+          : null,
+      )
+    }
+    setEdited(true)
+    setErrors([])
+    setWarnings([])
+    const announcements: Record<CanvasTransform, string> = {
+      'flip-horizontal': 'Canvas flipped horizontally',
+      'flip-vertical': 'Canvas flipped vertically',
+      'rotate-clockwise': 'Canvas rotated 90° clockwise',
+      'rotate-counterclockwise': 'Canvas rotated 90° counterclockwise',
+    }
+    setNotice(announcements[action])
+  }
+
   function undo() {
     const previous = history.at(-1)
     if (!previous) return
     const restored = restoreHistoryEntry(previous, settings, seedInput)
+    settingsRevision.current++
+    setSettings(restored.settings)
     setDesign(restored.design)
     setHistory((current) => current.slice(0, -1))
     setSelectedId(null)
@@ -385,6 +432,15 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  aria-label="Component sizes"
+                  aria-pressed={rulesView === 'components'}
+                  aria-controls="component-settings"
+                  onClick={() => setRulesView('components')}
+                >
+                  Sizes
+                </button>
+                <button
+                  type="button"
                   aria-pressed={rulesView === 'colors'}
                   aria-controls="color-settings"
                   onClick={() => setRulesView('colors')}
@@ -464,6 +520,41 @@ export default function App() {
                 <Grid2X2 size={13} />
                 <span>{settings.width * settings.height} grid units</span>
               </div>
+            </section>
+
+            <section
+              id="component-settings"
+              className="control-section component-size-section"
+              aria-labelledby="component-settings-heading"
+            >
+              <div className="section-heading">
+                <h3 id="component-settings-heading">Component size</h3>
+                <span className="section-meta">MAXIMUM</span>
+              </div>
+              <div className="dimensions">
+                <DimensionStepper
+                  id="component-max-width"
+                  label="Max width"
+                  max={MAX_COMPONENT_DIMENSION}
+                  value={componentLimits.maxWidth}
+                  onChange={(maxComponentWidth) =>
+                    updateSettings({ maxComponentWidth })
+                  }
+                />
+                <span className="dimension-times">×</span>
+                <DimensionStepper
+                  id="component-max-height"
+                  label="Max height"
+                  max={MAX_COMPONENT_DIMENSION}
+                  value={componentLimits.maxHeight}
+                  onChange={(maxComponentHeight) =>
+                    updateSettings({ maxComponentHeight })
+                  }
+                />
+              </div>
+              <p className="section-footnote">
+                1–{MAX_COMPONENT_DIMENSION} grid units per component axis
+              </p>
             </section>
 
             <section
@@ -627,6 +718,10 @@ export default function App() {
                       <Maximize2 size={13} />
                     </button>
                   </div>
+                  <TransformControls
+                    busy={isGenerating}
+                    onTransform={transformCanvas}
+                  />
                   <button
                     className="generate-button toolbar-generate"
                     aria-label="Generate a design"

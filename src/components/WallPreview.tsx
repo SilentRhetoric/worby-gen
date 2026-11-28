@@ -113,7 +113,7 @@ export function WallPreview({
             y="0"
             width={design.width}
             height={design.height}
-            fill="#a9a79e"
+            fill="#000000"
           />
           {design.components.map((component, index) => {
             const selected = selectedId === component.id
