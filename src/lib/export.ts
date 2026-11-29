@@ -1,20 +1,57 @@
 import { COLORS, type Design } from './types'
+import {
+  getComponentTexture,
+  getTextureName,
+  renderTextureDefinitions,
+  renderTextureOverlay,
+} from './textures'
+import { COMPONENT_INSET, componentFaceExtent } from './textureMaps'
 
 const palette = Object.fromEntries(COLORS.map((color) => [color.id, color.hex]))
 
+/** Keep custom and legacy seeds safe as portable, bounded download names. */
+export function getExportFilename(seed: string, format: 'png' | 'svg'): string {
+  const normalized = seed
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^A-Za-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80)
+    .replace(/-+$/g, '')
+  const basename = normalized || 'worby-design'
+  const reserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(basename)
+  return `${reserved ? `worby-${basename}` : basename}.${format}`
+}
+
 /** A self-contained vector image; no fonts, external assets, or live editor state. */
-export function renderDesignSvg(design: Design, showGrid: boolean): string {
+export async function renderDesignSvg(
+  design: Design,
+  showGrid: boolean,
+): Promise<string> {
   const margin = 0.3
   const viewWidth = design.width + margin * 2
   const viewHeight = design.height + margin * 2
   const scale = 2400 / Math.max(viewWidth, viewHeight)
   const width = Math.round(viewWidth * scale)
   const height = Math.round(viewHeight * scale)
+  const texturePrefix = 'worby-texture'
+  const textureDefinitions = await renderTextureDefinitions(
+    texturePrefix,
+    design.components.map((component) => ({
+      ...component,
+      texture: getComponentTexture(design, component),
+    })),
+  )
   const panels = design.components
-    .map((component) => {
-      const x = component.x + 0.025
-      const y = component.y + 0.025
-      return `<rect x="${x}" y="${y}" width="${component.width - 0.05}" height="${component.height - 0.05}" fill="${palette[component.color]}"/>`
+    .map((component, index) => {
+      const x = component.x + COMPONENT_INSET
+      const y = component.y + COMPONENT_INSET
+      const texture = getComponentTexture(design, component)
+      const colorName =
+        COLORS.find(({ id }) => id === component.color)?.name.toLowerCase() ??
+        'unknown'
+      const rectangle = `x="${x}" y="${y}" width="${componentFaceExtent(component.width)}" height="${componentFaceExtent(component.height)}"`
+      return `<g><title>Component ${index + 1}: ${colorName}, ${getTextureName(texture)} texture, ${component.width} by ${component.height} units</title><rect ${rectangle} fill="${palette[component.color]}"/>${renderTextureOverlay(texturePrefix, texture, component)}</g>`
     })
     .join('')
   const verticalLines = Array.from(
@@ -26,7 +63,7 @@ export function renderDesignSvg(design: Design, showGrid: boolean): string {
     { length: design.height - 1 },
     (_, i) => `<line x1="0" y1="${i + 1}" x2="${design.width}" y2="${i + 1}"/>`,
   ).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${viewWidth} ${viewHeight}"><title>WORBY wall design, ${design.width} by ${design.height} units</title><rect width="${viewWidth}" height="${viewHeight}" fill="#f7f6f2"/><g transform="translate(${margin} ${margin})"><rect width="${design.width}" height="${design.height}" fill="#000000"/>${panels}${showGrid ? `<g stroke="#181915" stroke-opacity="0.22" stroke-width="0.012" stroke-dasharray="0.035 0.05">${verticalLines}${horizontalLines}</g>` : ''}</g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${viewWidth} ${viewHeight}"><title>WORBY wall design, ${design.width} by ${design.height} units</title>${textureDefinitions ? `<defs>${textureDefinitions}</defs>` : ''}<rect width="${viewWidth}" height="${viewHeight}" fill="#f7f6f2"/><g transform="translate(${margin} ${margin})"><rect width="${design.width}" height="${design.height}" fill="#000000"/>${panels}${showGrid ? `<g stroke="#181915" stroke-opacity="0.22" stroke-width="0.012" stroke-dasharray="0.035 0.05">${verticalLines}${horizontalLines}</g>` : ''}</g></svg>`
 }
 
 function download(blob: Blob, filename: string): void {
@@ -47,12 +84,16 @@ function download(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
-export function exportDesignSvg(design: Design, showGrid: boolean): void {
+export async function exportDesignSvg(
+  design: Design,
+  showGrid: boolean,
+): Promise<void> {
+  const svg = await renderDesignSvg(design, showGrid)
   download(
-    new Blob([renderDesignSvg(design, showGrid)], {
+    new Blob([svg], {
       type: 'image/svg+xml;charset=utf-8',
     }),
-    `worby-${design.width}x${design.height}.svg`,
+    getExportFilename(design.seed, 'svg'),
   )
 }
 
@@ -61,7 +102,7 @@ export async function exportDesignPng(
   design: Design,
   showGrid: boolean,
 ): Promise<void> {
-  const svg = new Blob([renderDesignSvg(design, showGrid)], {
+  const svg = new Blob([await renderDesignSvg(design, showGrid)], {
     type: 'image/svg+xml;charset=utf-8',
   })
   const url = URL.createObjectURL(svg)
@@ -99,7 +140,7 @@ export async function exportDesignPng(
         'image/png',
       )
     })
-    download(png, `worby-${design.width}x${design.height}.png`)
+    download(png, getExportFilename(design.seed, 'png'))
   } finally {
     URL.revokeObjectURL(url)
   }

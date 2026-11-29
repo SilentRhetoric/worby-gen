@@ -10,12 +10,12 @@ const controls = [
   {
     action: 'flip-horizontal',
     label: 'Flip canvas horizontally',
-    Icon: FlipHorizontal2,
+    Icon: FlipVertical2,
   },
   {
     action: 'flip-vertical',
     label: 'Flip canvas vertically',
-    Icon: FlipVertical2,
+    Icon: FlipHorizontal2,
   },
   {
     action: 'rotate-clockwise',
@@ -38,24 +38,26 @@ export function TransformControls({
 }) {
   return (
     <div
-      className="transform-controls"
+      className="transform-controls toolbar-control-group"
       role="group"
       aria-label="Canvas orientation"
     >
-      {controls.map(({ action, label, Icon }) => (
-        <button
-          key={action}
-          type="button"
-          aria-label={label}
-          title={label}
-          aria-disabled={busy}
-          onClick={() => {
-            if (!busy) onTransform(action)
-          }}
-        >
-          <Icon size={15} aria-hidden="true" />
-        </button>
-      ))}
+      <div className="toolbar-group-buttons">
+        {controls.map(({ action, label, Icon }) => (
+          <button
+            key={action}
+            type="button"
+            aria-label={label}
+            title={label}
+            aria-disabled={busy}
+            onClick={() => {
+              if (!busy) onTransform(action)
+            }}
+          >
+            <Icon size={15} aria-hidden="true" />
+          </button>
+        ))}
+      </div>
     </div>
   )
 }

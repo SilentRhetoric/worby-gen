@@ -6,7 +6,11 @@ import {
   restoreHistoryEntry,
   type HistoryEntry,
 } from './editorHistory'
-import { DEFAULT_SETTINGS, type GeneratorSettings } from './types'
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_TEXTURE_RULES,
+  type GeneratorSettings,
+} from './types'
 
 function undoPoint(): HistoryEntry {
   const settings = structuredClone(DEFAULT_SETTINGS)
@@ -117,6 +121,24 @@ describe('editor undo history', () => {
       },
     ],
     [
+      'color adjacency preference',
+      (settings: GeneratorSettings) => {
+        settings.avoidAdjacentColors = false
+      },
+    ],
+    [
+      'texture adjacency preference',
+      (settings: GeneratorSettings) => {
+        settings.avoidAdjacentTextures = true
+      },
+    ],
+    [
+      'texture area percentage',
+      (settings: GeneratorSettings) => {
+        settings.textureRules!.dots.min = 30
+      },
+    ],
+    [
       'minimum color area',
       (settings: GeneratorSettings) => {
         settings.colorRules.white.min -= 1
@@ -174,6 +196,48 @@ describe('editor undo history', () => {
     expect(restoreHistoryEntry(original, currentSettings, '').dirty).toBe(false)
   })
 
+  it('treats missing legacy adjacency preferences as their explicit defaults', () => {
+    const original = undoPoint()
+    delete original.settings.avoidAdjacentColors
+    delete original.settings.avoidAdjacentTextures
+    const currentSettings = {
+      ...original.settings,
+      avoidAdjacentColors: true,
+      avoidAdjacentTextures: false,
+    }
+    expect(restoreHistoryEntry(original, currentSettings, '').dirty).toBe(false)
+  })
+
+  it('treats missing legacy texture rules as unconstrained percentages', () => {
+    const original = undoPoint()
+    delete original.settings.textureRules
+    const currentSettings = {
+      ...original.settings,
+      textureRules: structuredClone(DEFAULT_TEXTURE_RULES),
+    }
+    expect(restoreHistoryEntry(original, currentSettings, '').dirty).toBe(false)
+  })
+
+  it('retains later texture percentages when undo restores disabled textures', () => {
+    const original = undoPoint()
+    original.settings.texturesEnabled = true
+    original.design.texturesEnabled = true
+    const settingsAfter = { ...original.settings, texturesEnabled: false }
+    const currentSettings = structuredClone(settingsAfter)
+    currentSettings.textureRules!.dots = { min: 20, max: 80 }
+    const restored = restoreHistoryEntry(
+      { ...original, settingsAfter },
+      currentSettings,
+      '',
+    )
+    expect(restored.design).toBe(original.design)
+    expect(restored.settings).toEqual({
+      ...currentSettings,
+      texturesEnabled: true,
+    })
+    expect(restored.dirty).toBe(true)
+  })
+
   it.each([
     [
       'dimension',
@@ -197,6 +261,30 @@ describe('editor undo history', () => {
       'mode',
       (settings: GeneratorSettings) => {
         settings.mode = 'mondrian'
+      },
+    ],
+    [
+      'color adjacency preference',
+      (settings: GeneratorSettings) => {
+        settings.avoidAdjacentColors = false
+      },
+    ],
+    [
+      'texture adjacency preference',
+      (settings: GeneratorSettings) => {
+        settings.avoidAdjacentTextures = true
+      },
+    ],
+    [
+      'texture minimum percentage',
+      (settings: GeneratorSettings) => {
+        settings.textureRules!.dots.min = 30
+      },
+    ],
+    [
+      'texture maximum percentage',
+      (settings: GeneratorSettings) => {
+        settings.textureRules!.dots.max = 50
       },
     ],
     [
@@ -346,6 +434,17 @@ describe('editor undo history', () => {
     ['canvas width', { width: 7 }],
     ['component height', { maxComponentHeight: 5 }],
     ['generation mode', { mode: 'mondrian' as const }],
+    ['color adjacency preference', { avoidAdjacentColors: false }],
+    ['texture adjacency preference', { avoidAdjacentTextures: true }],
+    [
+      'texture area percentages',
+      {
+        textureRules: {
+          ...DEFAULT_TEXTURE_RULES,
+          dots: { min: 20, max: 80 },
+        },
+      },
+    ],
     ['settings seed', { seed: 'later-seed' }],
   ])('preserves a later %s edit when undoing rotation', (_name, edit) => {
     const original = rectangularUndoPoint()

@@ -1,4 +1,5 @@
 import { COLORS, type ColorId, type WallComponent } from './types'
+import { matchingColorEdgeShare } from './adjacency'
 import {
   getComponentLimits,
   isValidComponentLimit,
@@ -329,7 +330,7 @@ export function generateMondrianComponents(
   height: number,
   targets: Record<ColorId, number>,
   random: () => number,
-  sizeSettings: ComponentSizeSettings = {},
+  sizeSettings: ComponentSizeSettings & { avoidAdjacentColors?: boolean } = {},
 ): WallComponent[] {
   const { maxWidth, maxHeight } = getComponentLimits(sizeSettings)
   if (!isValidComponentLimit(maxWidth) || !isValidComponentLimit(maxHeight)) {
@@ -365,7 +366,14 @@ export function generateMondrianComponents(
   let bestScore = Infinity
   for (let attempt = 0; attempt < attempts; attempt++) {
     const plan = planFields(width, height, targets, random)
-    const score = planScore(plan, targets, width * height)
+    const score =
+      planScore(plan, targets, width * height) +
+      ((sizeSettings.avoidAdjacentColors ?? true)
+        ? 1.4 *
+          matchingColorEdgeShare(
+            componentsFromFields(plan.fields, maxWidth, maxHeight),
+          )
+        : 0)
     if (score < bestScore) {
       best = plan
       bestScore = score

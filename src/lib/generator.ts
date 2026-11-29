@@ -1,8 +1,13 @@
 import { improveComposition } from './composition'
+import {
+  assignTextureAreas,
+  validateTextureSettings,
+} from './textureAllocation'
 import { getComponentLimits, isValidComponentLimit } from './componentLimits'
 import { generateMondrianComponents } from './mondrian'
 import {
   COLORS,
+  DEFAULT_TEXTURE_RULES,
   type ColorId,
   type ColorRule,
   type Design,
@@ -156,6 +161,23 @@ export function validateSettings(settings: GeneratorSettings): string[] {
     settings.mode !== 'mondrian'
   )
     errors.push('Choose Balanced or Mondrian generation mode.')
+  if (
+    settings.texturesEnabled !== undefined &&
+    typeof settings.texturesEnabled !== 'boolean'
+  )
+    errors.push('Textures must be enabled or disabled.')
+  if (
+    settings.avoidAdjacentColors !== undefined &&
+    typeof settings.avoidAdjacentColors !== 'boolean'
+  )
+    errors.push('Avoid matching color neighbors must be enabled or disabled.')
+  if (
+    settings.avoidAdjacentTextures !== undefined &&
+    typeof settings.avoidAdjacentTextures !== 'boolean'
+  )
+    errors.push('Avoid matching texture neighbors must be enabled or disabled.')
+  if (settings.texturesEnabled)
+    errors.push(...validateTextureSettings(settings))
   if (typeof settings.seed !== 'string')
     errors.push(
       'The seed must be text. Clear the seed field to generate a new one.',
@@ -261,6 +283,7 @@ function packComponents(
   random: () => number,
   componentMaxWidth: number,
   componentMaxHeight: number,
+  avoidAdjacentColors: boolean,
 ): WallComponent[] {
   const remaining = { ...targets }
   const totalArea = width * height
@@ -320,9 +343,9 @@ function packComponents(
         for (let colorIndex = 0; colorIndex < COLOR_IDS.length; colorIndex++) {
           const color = COLOR_IDS[colorIndex]
           if (remaining[color] < area) continue
-          const separation = Math.exp(
-            (-3 * contacts[colorIndex]) / Math.max(1, contactCount),
-          )
+          const separation = avoidAdjacentColors
+            ? Math.exp((-3 * contacts[colorIndex]) / Math.max(1, contactCount))
+            : 1
           // Spend each color through the composition, rather than exhausting
           // the accents first and leaving the dominant color in one corner.
           const spent = targets[color] - remaining[color] + area
@@ -330,7 +353,9 @@ function packComponents(
             (targets[color] * (totalArea - cellsLeft + area)) / totalArea
           const paceError =
             (spent - expected) / Math.max(4, targets[color] * 0.5)
-          const pacing = Math.exp(-1.1 * Math.max(-2, Math.min(2, paceError)))
+          const pacing = avoidAdjacentColors
+            ? Math.exp(-1.1 * Math.max(-2, Math.min(2, paceError)))
+            : 1
           const availability = (remaining[color] / cellsLeft) ** 0.7
           const weight =
             area ** 1.8 * compactness * availability * separation * pacing
@@ -365,8 +390,15 @@ export function generateDesign(settings: GeneratorSettings): GenerationResult {
   const { width, height } = settings
   const { maxWidth, maxHeight } = getComponentLimits(settings)
   const mode = settings.mode ?? 'balanced'
+  const avoidAdjacentColors = settings.avoidAdjacentColors ?? true
+  const avoidAdjacentTextures = settings.avoidAdjacentTextures ?? false
   const activeColors = COLOR_IDS.filter((color) => targets[color] > 0).length
-  const attempts = activeColors <= 1 ? 1 : width * height <= 25 ? 6 : 14
+  const attempts =
+    !avoidAdjacentColors || activeColors <= 1
+      ? 1
+      : width * height <= 25
+        ? 6
+        : 14
   let best: WallComponent[] = []
   let bestScore = Infinity
   if (mode === 'mondrian') {
@@ -380,9 +412,10 @@ export function generateDesign(settings: GeneratorSettings): GenerationResult {
         random,
         maxWidth,
         maxHeight,
+        avoidAdjacentColors,
       )
       const score =
-        activeColors <= 1
+        !avoidAdjacentColors || activeColors <= 1
           ? 0
           : improveComposition(width, height, components, random)
       if (score < bestScore) {
@@ -393,6 +426,13 @@ export function generateDesign(settings: GeneratorSettings): GenerationResult {
   }
   const flipX = random() < 0.5
   const flipY = random() < 0.5
+  // Keep the texture stream separate so adding surfaces never changes the
+  // composition, color quotas, or legacy seed output.
+  const textureRandom = randomFromSeed(`textures:${settings.seed}`)
+  const texturesEnabled = settings.texturesEnabled ?? false
+  const components = texturesEnabled
+    ? assignTextureAreas(best, settings, textureRandom, avoidAdjacentTextures)
+    : best.map((component) => ({ ...component, texture: 'smooth' as const }))
   return {
     design: {
       mode,
@@ -400,7 +440,13 @@ export function generateDesign(settings: GeneratorSettings): GenerationResult {
       height,
       maxComponentWidth: maxWidth,
       maxComponentHeight: maxHeight,
-      components: best.map((component) => ({
+      texturesEnabled,
+      avoidAdjacentColors,
+      avoidAdjacentTextures,
+      textureRules: structuredClone(
+        settings.textureRules ?? DEFAULT_TEXTURE_RULES,
+      ),
+      components: components.map((component) => ({
         ...component,
         x: flipX ? width - component.x - component.width : component.x,
         y: flipY ? height - component.y - component.height : component.y,

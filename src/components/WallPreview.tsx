@@ -1,5 +1,12 @@
 import { useId, type KeyboardEvent } from 'react'
 import { COLORS, type Design, type WallComponent } from '../lib/types'
+import {
+  getComponentTexture,
+  getTextureName,
+  TextureDefinitions,
+  TextureOverlay,
+} from '../lib/textures'
+import { COMPONENT_INSET } from '../lib/textureMaps'
 
 export interface WallPreviewProps {
   design: Design
@@ -11,7 +18,7 @@ export interface WallPreviewProps {
 }
 
 const palette = Object.fromEntries(COLORS.map((color) => [color.id, color.hex]))
-const inset = 0.025
+const inset = COMPONENT_INSET
 
 function nextComponent(
   component: WallComponent,
@@ -51,6 +58,7 @@ export function WallPreview({
   const titleId = useId()
   const descriptionId = useId()
   const gradientId = useId().replaceAll(':', '')
+  const texturePrefix = `wall-texture-${useId().replaceAll(':', '')}`
 
   function handleKey(
     event: KeyboardEvent<SVGGElement>,
@@ -67,9 +75,7 @@ export function WallPreview({
       const next = nextComponent(component, design.components, event.key)
       if (next) {
         onSelect(next.id)
-        document
-          .getElementById(`${titleId}-component-${next.id}`)
-          ?.focus({ preventScroll: true })
+        document.getElementById(`${titleId}-component-${next.id}`)?.focus()
       }
     }
   }
@@ -78,8 +84,8 @@ export function WallPreview({
     <div
       className="wall-preview"
       style={{
-        width: `${zoom}%`,
-        height: `${zoom}%`,
+        width: `min(${zoom}cqw, ${(zoom * design.width) / design.height}cqh)`,
+        height: `min(${(zoom * design.height) / design.width}cqw, ${zoom}cqh)`,
       }}
     >
       <svg
@@ -96,10 +102,17 @@ export function WallPreview({
           WORBY wall design, {design.width} by {design.height} units
         </title>
         <desc id={descriptionId}>
-          Select a component to change its color. Use arrow keys to move between
-          components.
+          Select a component to change its color or texture. Use arrow keys to
+          move between components.
         </desc>
         <defs>
+          <TextureDefinitions
+            idPrefix={texturePrefix}
+            uses={design.components.map((component) => ({
+              ...component,
+              texture: getComponentTexture(design, component),
+            }))}
+          />
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#fff" stopOpacity="0.065" />
             <stop offset="75%" stopColor="#fff" stopOpacity="0" />
@@ -117,6 +130,7 @@ export function WallPreview({
           />
           {design.components.map((component, index) => {
             const selected = selectedId === component.id
+            const texture = getComponentTexture(design, component)
             return (
               <g
                 id={`${titleId}-component-${component.id}`}
@@ -125,7 +139,7 @@ export function WallPreview({
                 role="button"
                 tabIndex={selected || (!selectedId && index === 0) ? 0 : -1}
                 aria-pressed={selected}
-                aria-label={`Component ${index + 1}: ${component.color}, ${component.width} by ${component.height} units, column ${component.x + 1}, row ${component.y + 1}`}
+                aria-label={`Component ${index + 1}: ${component.color}, ${getTextureName(texture)} texture, ${component.width} by ${component.height} units, column ${component.x + 1}, row ${component.y + 1}`}
                 onClick={(event) => {
                   event.currentTarget.focus({ preventScroll: true })
                   onSelect(component.id)
@@ -150,6 +164,11 @@ export function WallPreview({
                     pointerEvents="none"
                   />
                 )}
+                <TextureOverlay
+                  idPrefix={texturePrefix}
+                  texture={texture}
+                  component={component}
+                />
                 <path
                   d={`M${component.x + inset} ${component.y + component.height - inset}V${component.y + inset}H${component.x + component.width - inset}`}
                   fill="none"

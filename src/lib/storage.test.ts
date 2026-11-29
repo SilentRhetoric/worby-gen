@@ -1,7 +1,13 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as generator from './generator'
+import * as seeds from './seeds'
 import { loadState, saveState, STORAGE_KEY, type SavedState } from './storage'
-import { DEFAULT_SETTINGS } from './types'
+import { DEFAULT_SETTINGS, DEFAULT_TEXTURE_RULES, TEXTURES } from './types'
+
+const FALLBACK_SEED = 'amber-quiet-otter-12345678'
+const FALLBACK_SETTINGS = { ...DEFAULT_SETTINGS, seed: FALLBACK_SEED }
+
+beforeEach(() => vi.spyOn(seeds, 'newSeed').mockReturnValue(FALLBACK_SEED))
 
 function snapshot(): SavedState {
   return {
@@ -11,6 +17,10 @@ function snapshot(): SavedState {
       maxComponentWidth: 4,
       maxComponentHeight: 4,
       mode: 'balanced',
+      texturesEnabled: false,
+      avoidAdjacentColors: true,
+      avoidAdjacentTextures: false,
+      textureRules: structuredClone(DEFAULT_TEXTURE_RULES),
       seed: 'saved-wall',
       colorRules: {
         white: { min: 50, max: 50 },
@@ -26,10 +36,30 @@ function snapshot(): SavedState {
       maxComponentWidth: 4,
       maxComponentHeight: 4,
       mode: 'balanced',
+      texturesEnabled: false,
+      avoidAdjacentColors: true,
+      avoidAdjacentTextures: false,
+      textureRules: structuredClone(DEFAULT_TEXTURE_RULES),
       seed: 'saved-wall',
       components: [
-        { id: 'component-1', x: 0, y: 0, width: 1, height: 1, color: 'white' },
-        { id: 'component-2', x: 1, y: 0, width: 1, height: 1, color: 'black' },
+        {
+          id: 'component-1',
+          x: 0,
+          y: 0,
+          width: 1,
+          height: 1,
+          color: 'white',
+          texture: 'smooth',
+        },
+        {
+          id: 'component-2',
+          x: 1,
+          y: 0,
+          width: 1,
+          height: 1,
+          color: 'black',
+          texture: 'smooth',
+        },
       ],
     },
     seedInput: '',
@@ -58,7 +88,15 @@ function largePanelState(width: number, height: number): SavedState {
     maxComponentWidth: width,
     maxComponentHeight: height,
     components: [
-      { id: 'component-1', x: 0, y: 0, width, height, color: 'white' },
+      {
+        id: 'component-1',
+        x: 0,
+        y: 0,
+        width,
+        height,
+        color: 'white',
+        texture: 'smooth',
+      },
     ],
   }
   return state
@@ -93,7 +131,233 @@ describe('saved compositions', () => {
     const generate = vi.spyOn(generator, 'generateDesign')
     expect(loadState({ getItem: () => record })).toEqual(state)
     expect(generate).not.toHaveBeenCalled()
+    expect(seeds.newSeed).not.toHaveBeenCalled()
   })
+
+  it('uses a new design identifier for each fresh session while retaining random-seed mode', () => {
+    const nextSeed = 'coral-lively-fox-87654321'
+    vi.mocked(seeds.newSeed)
+      .mockReturnValueOnce(FALLBACK_SEED)
+      .mockReturnValueOnce(nextSeed)
+    const first = loadState({ getItem: () => null })
+    const second = loadState({ getItem: () => null })
+    expect(seeds.newSeed).toHaveBeenCalledTimes(2)
+    expect(first.settings).toEqual(FALLBACK_SETTINGS)
+    expect(second.settings).toEqual({ ...DEFAULT_SETTINGS, seed: nextSeed })
+    expect(first.design.seed).toBe(FALLBACK_SEED)
+    expect(second.design.seed).toBe(nextSeed)
+    expect(first.design).toEqual(
+      generator.generateDesign(first.settings).design,
+    )
+    expect(second.design).toEqual(
+      generator.generateDesign(second.settings).design,
+    )
+    expect(first.seedInput).toBe('')
+    expect(second.seedInput).toBe('')
+    expect(first.dirty).toBe(false)
+    expect(second.dirty).toBe(false)
+    expect(DEFAULT_SETTINGS.seed).toBe('WORBY-001')
+  })
+
+  it('retains the generated identifier when a fresh design is saved and restored', () => {
+    const state = loadState({ getItem: () => null })
+    const setItem = vi.fn()
+    saveState(state, { setItem })
+    vi.mocked(seeds.newSeed).mockClear()
+    expect(loadState({ getItem: () => setItem.mock.calls[0][1] })).toEqual(
+      state,
+    )
+    expect(seeds.newSeed).not.toHaveBeenCalled()
+    expect(state.seedInput).toBe('')
+  })
+
+  it.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ])(
+    'round-trips independent adjacency preferences: colors %s, textures %s',
+    (avoidAdjacentColors, avoidAdjacentTextures) => {
+      const state = snapshot()
+      Object.assign(state.settings, {
+        avoidAdjacentColors,
+        avoidAdjacentTextures,
+      })
+      Object.assign(state.design, {
+        avoidAdjacentColors,
+        avoidAdjacentTextures,
+      })
+      const setItem = vi.fn()
+      saveState(state, { setItem })
+      expect(setItem).toHaveBeenCalledOnce()
+      expect(loadState({ getItem: () => setItem.mock.calls[0][1] })).toEqual(
+        state,
+      )
+    },
+  )
+
+  it('restores legacy adjacency behavior without replacing the saved design', () => {
+    const state = snapshot()
+    delete state.settings.avoidAdjacentColors
+    delete state.settings.avoidAdjacentTextures
+    delete state.design.avoidAdjacentColors
+    delete state.design.avoidAdjacentTextures
+    const generate = vi.spyOn(generator, 'generateDesign')
+    const restored = read(state)
+    expect(generate).not.toHaveBeenCalled()
+    expect(restored.settings.avoidAdjacentColors).toBe(true)
+    expect(restored.settings.avoidAdjacentTextures).toBe(false)
+    expect(restored.design.avoidAdjacentColors).toBe(true)
+    expect(restored.design.avoidAdjacentTextures).toBe(false)
+    expect(restored.design.components).toEqual(state.design.components)
+    expect(restored.design.seed).toBe(state.design.seed)
+    expect(restored.dirty).toBe(false)
+  })
+
+  it('restores missing texture rules without regenerating a legacy design', () => {
+    const state = snapshot()
+    delete state.settings.textureRules
+    delete state.design.textureRules
+    const generate = vi.spyOn(generator, 'generateDesign')
+    const restored = read(state)
+    expect(generate).not.toHaveBeenCalled()
+    expect(restored.settings.textureRules).toEqual(DEFAULT_TEXTURE_RULES)
+    expect(restored.design.textureRules).toEqual(DEFAULT_TEXTURE_RULES)
+    expect(restored.design.components).toEqual(state.design.components)
+    expect(restored.design.seed).toBe(state.design.seed)
+    expect(restored.dirty).toBe(false)
+    restored.settings.textureRules!.dots.min = 25
+    expect(DEFAULT_TEXTURE_RULES.dots.min).toBe(0)
+    expect(restored.design.textureRules!.dots.min).toBe(0)
+    expect(read(state).settings.textureRules!.dots.min).toBe(0)
+  })
+
+  it('round-trips applied texture percentages alongside manual texture edits', () => {
+    const state = snapshot()
+    state.settings.texturesEnabled = true
+    state.design.texturesEnabled = true
+    state.design.components[1].texture = 'dots'
+    state.edited = true
+    const rules = Object.fromEntries(
+      TEXTURES.map(({ id }) => [
+        id,
+        { min: id === 'dots' ? 40 : 0, max: id === 'dots' ? 70 : 100 },
+      ]),
+    ) as NonNullable<SavedState['settings']['textureRules']>
+    state.settings.textureRules = rules
+    state.design.textureRules = structuredClone(rules)
+    const setItem = vi.fn()
+    saveState(state, { setItem })
+    expect(setItem).toHaveBeenCalledOnce()
+    expect(loadState({ getItem: () => setItem.mock.calls[0][1] })).toEqual(
+      state,
+    )
+  })
+
+  it('keeps unapplied texture percentages pending while textures are off', () => {
+    const state = snapshot()
+    state.settings.textureRules!.dots.min = 25
+    const restored = read(state)
+    expect(restored.design).toEqual(state.design)
+    expect(restored.settings).toEqual(state.settings)
+    expect(restored.dirty).toBe(true)
+    const setItem = vi.fn()
+    saveState(state, { setItem })
+    expect(loadState({ getItem: () => setItem.mock.calls[0][1] })).toEqual({
+      ...state,
+      dirty: true,
+    })
+  })
+
+  it('preserves inactive finite texture drafts in settings and design metadata', () => {
+    const state = snapshot()
+    state.settings.textureRules!.dots = { min: -5, max: 101 }
+    state.design.textureRules = structuredClone(state.settings.textureRules)
+    expect(read(state)).toEqual(state)
+    const setItem = vi.fn()
+    saveState(state, { setItem })
+    expect(setItem).toHaveBeenCalledOnce()
+    expect(loadState({ getItem: () => setItem.mock.calls[0][1] })).toEqual(
+      state,
+    )
+  })
+
+  it('preserves an unfinished finite texture edit without replacing the applied design', () => {
+    const state = snapshot()
+    state.settings.texturesEnabled = true
+    state.design.texturesEnabled = true
+    state.settings.textureRules!.dots = { min: 80, max: 20 }
+    const restored = read(state)
+    expect(restored.design).toEqual(state.design)
+    expect(restored.settings).toEqual(state.settings)
+    expect(restored.dirty).toBe(true)
+    const setItem = vi.fn()
+    saveState(state, { setItem })
+    expect(loadState({ getItem: () => setItem.mock.calls[0][1] })).toEqual({
+      ...state,
+      dirty: true,
+    })
+  })
+
+  it.each(['settings', 'design'] as const)(
+    'rejects malformed or incomplete texture rules in %s',
+    (boundary) => {
+      for (const value of [
+        null,
+        [],
+        'rules',
+        {},
+        { ...DEFAULT_TEXTURE_RULES, dots: { min: 0 } },
+        { ...DEFAULT_TEXTURE_RULES, dots: { min: '0', max: 100 } },
+        { ...DEFAULT_TEXTURE_RULES, dots: { min: Number.NaN, max: 100 } },
+        {
+          ...DEFAULT_TEXTURE_RULES,
+          dots: { min: 0, max: Number.POSITIVE_INFINITY },
+        },
+      ]) {
+        const state = snapshot()
+        Object.assign(state[boundary], { textureRules: value })
+        expect(read(state).settings).toEqual(FALLBACK_SETTINGS)
+        const setItem = vi.fn()
+        saveState(state, { setItem })
+        expect(setItem).not.toHaveBeenCalled()
+      }
+    },
+  )
+
+  it.each(['avoidAdjacentColors', 'avoidAdjacentTextures'] as const)(
+    'keeps a pending %s change across saves even with a stale dirty flag',
+    (setting) => {
+      const state = snapshot()
+      state.settings[setting] = !state.settings[setting]
+      const restored = read(state)
+      expect(restored.design).toEqual(state.design)
+      expect(restored.settings).toEqual(state.settings)
+      expect(restored.dirty).toBe(true)
+      const setItem = vi.fn()
+      saveState(state, { setItem })
+      expect(loadState({ getItem: () => setItem.mock.calls[0][1] })).toEqual(
+        restored,
+      )
+    },
+  )
+
+  it.each(['avoidAdjacentColors', 'avoidAdjacentTextures'] as const)(
+    'rejects malformed %s flags in settings and applied designs',
+    (setting) => {
+      for (const boundary of ['settings', 'design'] as const) {
+        for (const value of [null, 0, 1, 'false', [], {}]) {
+          const state = snapshot()
+          Object.assign(state[boundary], { [setting]: value })
+          expect(read(state).settings).toEqual(FALLBACK_SETTINGS)
+          const setItem = vi.fn()
+          saveState(state, { setItem })
+          expect(setItem).not.toHaveBeenCalled()
+        }
+      }
+    },
+  )
 
   it('restores legacy compositions without a mode as Balanced', () => {
     const state = snapshot()
@@ -202,7 +466,7 @@ describe('saved compositions', () => {
   it('validates former geometry before attempting to split it', () => {
     const state = largePanelState(7, 7)
     state.design.maxComponentWidth = 6
-    expect(read(state).settings).toEqual(DEFAULT_SETTINGS)
+    expect(read(state).settings).toEqual(FALLBACK_SETTINGS)
   })
 
   it('caps former whole-unit settings while retaining invalid drafts for correction', () => {
@@ -265,7 +529,7 @@ describe('saved compositions', () => {
         ...state,
         design: { ...state.design, maxComponentWidth: limit },
       }
-      expect(read(raw).settings).toEqual(DEFAULT_SETTINGS)
+      expect(read(raw).settings).toEqual(FALLBACK_SETTINGS)
     },
   )
 
@@ -278,7 +542,7 @@ describe('saved compositions', () => {
       const state = largePanelState(width, height)
       if (width > height) state.design.maxComponentWidth = width - 1
       else state.design.maxComponentHeight = height - 1
-      expect(read(state).settings).toEqual(DEFAULT_SETTINGS)
+      expect(read(state).settings).toEqual(FALLBACK_SETTINGS)
     },
   )
 
@@ -308,6 +572,11 @@ describe('saved compositions', () => {
       design: {
         ...state.design,
         unexpected: 'design',
+        textureRules: {
+          ...(state.design.textureRules ?? DEFAULT_TEXTURE_RULES),
+          dots: { min: 0, max: 100, unexpected: 'texture rule' },
+          unexpected: { min: 0, max: 100 },
+        },
         components: state.design.components.map((panel) => ({
           ...panel,
           unexpected: 'panel',
@@ -316,6 +585,11 @@ describe('saved compositions', () => {
       settings: {
         ...state.settings,
         unexpected: 'settings',
+        textureRules: {
+          ...(state.settings.textureRules ?? DEFAULT_TEXTURE_RULES),
+          dots: { min: 0, max: 100, unexpected: 'texture rule' },
+          unexpected: { min: 0, max: 100 },
+        },
         colorRules: {
           ...state.settings.colorRules,
           white: { ...state.settings.colorRules.white, unexpected: 'rule' },
@@ -411,15 +685,15 @@ describe('saved compositions', () => {
     const state = snapshot()
     invalidate(state)
     const restored = read(state)
-    expect(restored.settings).toEqual(DEFAULT_SETTINGS)
-    expect(restored.design.seed).toBe(DEFAULT_SETTINGS.seed)
+    expect(restored.settings).toEqual(FALLBACK_SETTINGS)
+    expect(restored.design.seed).toBe(FALLBACK_SEED)
   })
 
   it.each(['{broken', 'null', '[]', '42', '{}'])(
     'recovers from malformed records: %s',
     (record) => {
       expect(loadState({ getItem: () => record }).settings).toEqual(
-        DEFAULT_SETTINGS,
+        FALLBACK_SETTINGS,
       )
     },
   )
@@ -431,7 +705,7 @@ describe('saved compositions', () => {
     })
     const parse = vi.spyOn(JSON, 'parse')
     expect(loadState({ getItem: () => record }).settings).toEqual(
-      DEFAULT_SETTINGS,
+      FALLBACK_SETTINGS,
     )
     expect(parse).not.toHaveBeenCalledWith(record)
   })
@@ -444,7 +718,7 @@ describe('saved compositions', () => {
     expect(record.length).toBeLessThan(128 * 1024)
     const parse = vi.spyOn(JSON, 'parse')
     expect(loadState({ getItem: () => record }).settings).toEqual(
-      DEFAULT_SETTINGS,
+      FALLBACK_SETTINGS,
     )
     expect(parse).not.toHaveBeenCalledWith(record)
   })
@@ -453,7 +727,7 @@ describe('saved compositions', () => {
     const blocked = () => {
       throw new Error('Storage is blocked')
     }
-    expect(loadState({ getItem: blocked }).settings).toEqual(DEFAULT_SETTINGS)
+    expect(loadState({ getItem: blocked }).settings).toEqual(FALLBACK_SETTINGS)
     expect(() => saveState(snapshot(), { setItem: blocked })).not.toThrow()
   })
 
@@ -462,7 +736,7 @@ describe('saved compositions', () => {
     first.settings.width = 20
     first.settings.colorRules.white.min = 0
     expect(loadState({ getItem: () => null }).settings).toEqual(
-      DEFAULT_SETTINGS,
+      FALLBACK_SETTINGS,
     )
   })
 })

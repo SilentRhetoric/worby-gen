@@ -7,13 +7,39 @@ export const COLORS = [
 ] as const
 
 export type ColorId = (typeof COLORS)[number]['id']
+
+/** Names match Smilios's WORBY FINE Texture Pack on MakerWorld. */
+export const TEXTURES = [
+  { id: 'smooth', name: 'Smooth' },
+  { id: 'hexagons', name: 'Hexagons' },
+  { id: 'hexagon', name: 'Hexagon' },
+  { id: 'dots', name: 'Dots' },
+  { id: 'carbon-fiber', name: 'Carbon fiber' },
+  { id: 'brick', name: 'Brick' },
+  { id: 'isogrid', name: 'Isogrid' },
+  { id: 'voronoi', name: 'Voronoi' },
+  { id: 'weave-1', name: 'Weave 1' },
+  { id: 'weave-2', name: 'Weave 2' },
+] as const
+
+export type TextureId = (typeof TEXTURES)[number]['id']
+export type TextureRotation = 0 | 90 | 180 | 270
 export type GenerationMode = 'balanced' | 'mondrian'
 export interface ColorRule {
   min: number
   max: number
 }
+
+export const DEFAULT_TEXTURE_RULES = Object.fromEntries(
+  TEXTURES.map(({ id }) => [id, { min: 0, max: 100 }]),
+) as Record<TextureId, ColorRule>
+
 export interface GeneratorSettings {
   mode?: GenerationMode
+  texturesEnabled?: boolean
+  avoidAdjacentColors?: boolean
+  avoidAdjacentTextures?: boolean
+  textureRules?: Record<TextureId, ColorRule>
   width: number
   height: number
   maxComponentWidth?: number
@@ -28,9 +54,16 @@ export interface WallComponent {
   width: number
   height: number
   color: ColorId
+  texture?: TextureId
+  textureRotation?: TextureRotation
+  textureMirrored?: boolean
 }
 export interface Design {
   mode?: GenerationMode
+  texturesEnabled?: boolean
+  avoidAdjacentColors?: boolean
+  avoidAdjacentTextures?: boolean
+  textureRules?: Record<TextureId, ColorRule>
   width: number
   height: number
   maxComponentWidth?: number
@@ -44,6 +77,10 @@ export type GenerationResult =
 
 export const DEFAULT_SETTINGS: GeneratorSettings = {
   mode: 'balanced',
+  texturesEnabled: false,
+  avoidAdjacentColors: true,
+  avoidAdjacentTextures: false,
+  textureRules: structuredClone(DEFAULT_TEXTURE_RULES),
   width: 12,
   height: 10,
   maxComponentWidth: 4,

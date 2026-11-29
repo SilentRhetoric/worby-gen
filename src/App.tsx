@@ -6,10 +6,10 @@ import {
   Copy,
   Grid2X2,
   Layers3,
+  ListRestart,
   Maximize2,
   Minus,
   Plus,
-  RotateCcw,
   Settings2,
   Shuffle,
   Undo2,
@@ -21,6 +21,8 @@ import { DimensionStepper } from './components/DimensionStepper'
 import { HelpDialog } from './components/HelpDialog'
 import { ExportMenu } from './components/ExportMenu'
 import { TransformControls } from './components/TransformControls'
+import { NeighborPreference } from './components/NeighborPreference'
+import { TextureSettings } from './components/TextureSettings'
 import {
   transformDesign,
   transformSettings,
@@ -36,6 +38,8 @@ import {
 } from './lib/generator'
 import { exportDesignPng, exportDesignSvg } from './lib/export'
 import { loadState, saveState } from './lib/storage'
+import { newSeed } from './lib/seeds'
+import { TextureSwatch } from './lib/textures'
 import {
   getComponentLimits,
   MAX_COMPONENT_DIMENSION,
@@ -50,12 +54,14 @@ import {
 import {
   COLORS,
   DEFAULT_SETTINGS,
+  TEXTURES,
   type ColorId,
+  type TextureId,
   type GeneratorSettings,
   type GenerationMode,
 } from './lib/types'
 
-const COMPACT_LAYOUT = '(max-width: 760px), (max-height: 800px)'
+const COMPACT_LAYOUT = '(max-width: 760px), (max-height: 860px)'
 const percentFormatter = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 8,
 })
@@ -73,10 +79,6 @@ const MODES: { id: GenerationMode; label: string; description: string }[] = [
   },
 ]
 
-function newSeed() {
-  return `W-${Math.random().toString(36).slice(2, 8).toUpperCase()}`
-}
-
 export default function App() {
   const [initial] = useState(loadState)
   const [settings, setSettings] = useState(initial.settings)
@@ -91,7 +93,7 @@ export default function App() {
   const [isExporting, setIsExporting] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [rulesView, setRulesView] = useState<
-    'canvas' | 'components' | 'colors'
+    'canvas' | 'components' | 'colors' | 'textures'
   >('canvas')
   const [compactLayout, setCompactLayout] = useState(
     () => window.matchMedia(COMPACT_LAYOUT).matches,
@@ -219,6 +221,19 @@ export default function App() {
   }
 
   function updateSettings(update: Partial<GeneratorSettings>) {
+    if (update.texturesEnabled === false && design.texturesEnabled) {
+      rememberDesign({ ...settings, ...update })
+      setDesign((current) => ({
+        ...current,
+        texturesEnabled: false,
+        components: current.components.map((component) => ({
+          ...component,
+          texture: 'smooth',
+        })),
+      }))
+      setEdited(true)
+      setNotice('All components are smooth. Undo restores their textures.')
+    }
     settingsRevision.current++
     setSettings((current) => ({ ...current, ...update }))
     setErrors([])
@@ -285,6 +300,24 @@ export default function App() {
     setEdited(true)
   }
 
+  function retexture(texture: TextureId) {
+    if (
+      generationTimer.current !== null ||
+      !design.texturesEnabled ||
+      !selected ||
+      (selected.texture ?? 'smooth') === texture
+    )
+      return
+    rememberDesign()
+    setDesign((current) => ({
+      ...current,
+      components: current.components.map((component) =>
+        component.id === selectedId ? { ...component, texture } : component,
+      ),
+    }))
+    setEdited(true)
+  }
+
   function transformCanvas(action: CanvasTransform) {
     if (generationTimer.current !== null) return
     const rotates =
@@ -335,7 +368,7 @@ export default function App() {
     setIsExporting(true)
     try {
       if (format === 'png') await exportDesignPng(design, showGrid)
-      else exportDesignSvg(design, showGrid)
+      else await exportDesignSvg(design, showGrid)
       setNotice(`${format.toUpperCase()} image downloaded`)
     } catch {
       setErrors([
@@ -432,12 +465,12 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  aria-label="Component sizes"
+                  aria-label="Tiles: component sizes"
                   aria-pressed={rulesView === 'components'}
                   aria-controls="component-settings"
                   onClick={() => setRulesView('components')}
                 >
-                  Sizes
+                  Tiles
                 </button>
                 <button
                   type="button"
@@ -447,17 +480,26 @@ export default function App() {
                 >
                   Colors
                 </button>
+                <button
+                  type="button"
+                  aria-pressed={rulesView === 'textures'}
+                  aria-controls="texture-settings"
+                  onClick={() => setRulesView('textures')}
+                >
+                  Textures
+                </button>
               </div>
               <button
                 className="reset-button"
                 title="Reset all generation rules"
                 aria-label="Reset all generation rules"
+                disabled={isGenerating}
                 onClick={() => {
                   updateSettings(structuredClone(DEFAULT_SETTINGS))
                   setSeedInput('')
                 }}
               >
-                <RotateCcw size={15} />
+                <ListRestart size={15} aria-hidden="true" />
               </button>
               <button
                 className="icon-button close-settings"
@@ -499,7 +541,7 @@ export default function App() {
             >
               <div className="section-heading">
                 <h3>Canvas</h3>
-                <span className="section-meta">UP TO 20 × 20</span>
+                <span className="section-meta">Up to 20 × 20</span>
               </div>
               <div className="dimensions">
                 <DimensionStepper
@@ -529,7 +571,7 @@ export default function App() {
             >
               <div className="section-heading">
                 <h3 id="component-settings-heading">Component size</h3>
-                <span className="section-meta">MAXIMUM</span>
+                <span className="section-meta">Maximum</span>
               </div>
               <div className="dimensions">
                 <DimensionStepper
@@ -560,93 +602,116 @@ export default function App() {
             <section
               id="color-settings"
               className="control-section color-section"
+              aria-labelledby="color-settings-heading"
             >
               <div className="section-heading">
-                <h3>Color area</h3>
+                <h3 id="color-settings-heading">Colors</h3>
               </div>
-              <div className="color-table">
-                <div className="color-table-head">
-                  <span>COLOR</span>
-                  <span>MIN %</span>
-                  <span>MAX %</span>
-                </div>
-                {COLORS.map((color) => (
-                  <div className="color-rule" key={color.id}>
-                    <label htmlFor={`${color.id}-min`}>
-                      <span
-                        className={`color-dot ${color.id}`}
-                        style={{ background: color.hex }}
-                      />
-                      {color.name}
-                    </label>
-                    {(['min', 'max'] as const).map((bound) => (
-                      <div className="color-bound" key={bound}>
-                        <NumericInput
-                          id={`${color.id}-${bound}`}
-                          aria-label={`${color.name} ${bound === 'min' ? 'minimum' : 'maximum'} percentage`}
-                          aria-describedby={`${color.id}-${bound}-units`}
-                          min={0}
-                          max={100}
-                          value={settings.colorRules[color.id][bound]}
-                          onValueChange={(value) =>
-                            updateSettings({
-                              colorRules: {
-                                ...settings.colorRules,
-                                [color.id]: {
-                                  ...settings.colorRules[color.id],
-                                  [bound]: value,
-                                },
-                              },
-                            })
-                          }
-                        />
-                        <span
-                          id={`${color.id}-${bound}-units`}
-                          className="unit-hint"
-                        >
-                          {cellBounds?.[color.id][bound === 'min' ? 0 : 1] ??
-                            '—'}{' '}
-                          {cellBounds?.[color.id][bound === 'min' ? 0 : 1] === 1
-                            ? 'unit'
-                            : 'units'}
-                        </span>
-                      </div>
-                    ))}
+              <NeighborPreference
+                kind="color"
+                checked={settings.avoidAdjacentColors ?? true}
+                disabled={isGenerating}
+                onChange={(avoidAdjacentColors) =>
+                  updateSettings({ avoidAdjacentColors })
+                }
+              />
+              <details className="area-limits">
+                <summary>Color area limits</summary>
+                <div className="area-table">
+                  <div className="area-table-head">
+                    <span>COLOR</span>
+                    <span>MIN %</span>
+                    <span>MAX %</span>
                   </div>
-                ))}
-                <div className={`color-total ${totalsValid ? '' : 'invalid'}`}>
-                  <span>Range totals</span>
-                  <span>{percentFormatter.format(minTotal)}%</span>
-                  <span>{percentFormatter.format(maxTotal)}%</span>
+                  {COLORS.map((color) => (
+                    <div className="area-rule" key={color.id}>
+                      <label htmlFor={`${color.id}-min`}>
+                        <span
+                          className={`color-dot ${color.id}`}
+                          style={{ background: color.hex }}
+                        />
+                        {color.name}
+                      </label>
+                      {(['min', 'max'] as const).map((bound) => (
+                        <div className="area-bound" key={bound}>
+                          <NumericInput
+                            id={`${color.id}-${bound}`}
+                            aria-label={`${color.name} ${bound === 'min' ? 'minimum' : 'maximum'} percentage`}
+                            aria-describedby={`${color.id}-${bound}-units`}
+                            min={0}
+                            max={100}
+                            value={settings.colorRules[color.id][bound]}
+                            onValueChange={(value) =>
+                              updateSettings({
+                                colorRules: {
+                                  ...settings.colorRules,
+                                  [color.id]: {
+                                    ...settings.colorRules[color.id],
+                                    [bound]: value,
+                                  },
+                                },
+                              })
+                            }
+                          />
+                          <span
+                            id={`${color.id}-${bound}-units`}
+                            className="unit-hint"
+                          >
+                            {cellBounds?.[color.id][bound === 'min' ? 0 : 1] ??
+                              '—'}{' '}
+                            {cellBounds?.[color.id][bound === 'min' ? 0 : 1] ===
+                            1
+                              ? 'unit'
+                              : 'units'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                  <div className={`area-total ${totalsValid ? '' : 'invalid'}`}>
+                    <span>Range totals</span>
+                    <span>{percentFormatter.format(minTotal)}%</span>
+                    <span>{percentFormatter.format(maxTotal)}%</span>
+                  </div>
+                  <div
+                    className={`area-total unit-total ${roundedTotalsValid ? '' : 'invalid'}`}
+                  >
+                    <span>Adjusted units</span>
+                    <span>{roundedTotals?.[0] ?? '—'}</span>
+                    <span>{roundedTotals?.[1] ?? '—'}</span>
+                  </div>
                 </div>
-                <div
-                  className={`color-total unit-total ${roundedTotalsValid ? '' : 'invalid'}`}
-                >
-                  <span>Adjusted units</span>
-                  <span>{roundedTotals?.[0] ?? '—'}</span>
-                  <span>{roundedTotals?.[1] ?? '—'}</span>
-                </div>
-              </div>
-              <p className="input-hint">
-                Round up, then reduce the largest counts to fit the canvas. 0%
-                stays 0.
-              </p>
+                <p className="input-hint">
+                  Round up, then reduce the largest counts to fit the canvas. 0%
+                  stays 0.
+                </p>
+              </details>
             </section>
+
+            <TextureSettings
+              settings={settings}
+              busy={isGenerating}
+              onChange={updateSettings}
+            />
 
             <section id="seed-settings" className="seed-section">
               <label htmlFor="seed">
-                Seed <span>OPTIONAL</span>
+                Seed <span>optional</span>
               </label>
               <input
                 id="seed"
                 value={seedInput}
-                placeholder="Random"
+                placeholder="New random name"
+                aria-describedby="seed-hint"
                 maxLength={80}
                 onChange={(e) => {
                   settingsRevision.current++
                   setSeedInput(e.target.value)
                 }}
               />
+              <p id="seed-hint" className="section-footnote">
+                Leave blank for a new name. Paste a seed to reuse it.
+              </p>
             </section>
           </aside>
 
@@ -677,73 +742,89 @@ export default function App() {
                   <Settings2 size={14} /> Rules
                 </button>
                 <div className="toolbar-actions">
-                  <button
-                    className={`grid-toggle ${showGrid ? 'active' : ''}`}
-                    aria-label="Unit grid"
-                    title="Toggle unit grid"
-                    aria-pressed={showGrid}
-                    onClick={() => setShowGrid(!showGrid)}
+                  <div
+                    className="toolbar-control-group"
+                    role="group"
+                    aria-label="Canvas view"
                   >
-                    <Grid2X2 size={14} /> Grid
-                  </button>
-                  <div className="zoom-controls">
-                    <button
-                      aria-label="Zoom out"
-                      disabled={zoom <= 1}
-                      onClick={() => setZoom(Math.max(1, zoom - 25))}
-                    >
-                      <Minus size={13} />
-                    </button>
-                    <button
-                      className="zoom-reset"
-                      aria-label={`Reset canvas zoom, currently ${zoom}%`}
-                      title="Reset zoom to fit"
-                      onClick={() => setZoom(100)}
-                    >
-                      {zoom}%
-                    </button>
-                    <button
-                      aria-label="Zoom in"
-                      disabled={zoom >= 100}
-                      onClick={() => setZoom(Math.min(100, zoom + 25))}
-                    >
-                      <Plus size={13} />
-                    </button>
-                    <button
-                      className="fit-button"
-                      aria-label="Fit design to canvas"
-                      title="Fit to canvas"
-                      onClick={() => setZoom(100)}
-                    >
-                      <Maximize2 size={13} />
-                    </button>
+                    <div className="toolbar-group-buttons">
+                      <button
+                        className={`grid-toggle ${showGrid ? 'active' : ''}`}
+                        aria-label="Unit grid"
+                        title="Toggle unit grid"
+                        aria-pressed={showGrid}
+                        onClick={() => setShowGrid(!showGrid)}
+                      >
+                        <Grid2X2 size={14} /> Grid
+                      </button>
+                      <div className="zoom-controls">
+                        <button
+                          aria-label="Zoom out"
+                          disabled={zoom <= 1}
+                          onClick={() => setZoom(Math.max(1, zoom - 25))}
+                        >
+                          <Minus size={13} />
+                        </button>
+                        <button
+                          className="zoom-reset"
+                          aria-label={`Reset canvas zoom, currently ${zoom}%`}
+                          title="Reset zoom to fit"
+                          onClick={() => setZoom(100)}
+                        >
+                          {zoom}%
+                        </button>
+                        <button
+                          aria-label="Zoom in"
+                          disabled={zoom >= 400}
+                          onClick={() => setZoom(Math.min(400, zoom + 25))}
+                        >
+                          <Plus size={13} />
+                        </button>
+                        <button
+                          className="fit-button"
+                          aria-label="Fit design to canvas"
+                          title="Fit to canvas"
+                          onClick={() => setZoom(100)}
+                        >
+                          <Maximize2 size={13} />
+                        </button>
+                      </div>
+                    </div>
                   </div>
                   <TransformControls
                     busy={isGenerating}
                     onTransform={transformCanvas}
                   />
-                  <button
-                    className="generate-button toolbar-generate"
-                    aria-label="Generate a design"
-                    onClick={generate}
-                    aria-disabled={isGenerating}
+                  <div
+                    className="toolbar-control-group toolbar-design-group"
+                    role="group"
+                    aria-label="Design actions"
                   >
-                    <Shuffle
-                      size={14}
-                      className={isGenerating ? 'spinning' : ''}
-                    />
-                    <span>{isGenerating ? 'Generating…' : 'Generate'}</span>
-                  </button>
-                  <button
-                    className="icon-button"
-                    aria-label="Undo last change"
-                    title="Undo last change"
-                    disabled={!history.length || isGenerating}
-                    onClick={undo}
-                  >
-                    <Undo2 size={16} />
-                  </button>
-                  <ExportMenu busy={isExporting} onExport={download} />
+                    <div className="toolbar-group-buttons">
+                      <button
+                        className="generate-button toolbar-generate"
+                        aria-label="Generate a design"
+                        onClick={generate}
+                        aria-disabled={isGenerating}
+                      >
+                        <Shuffle
+                          size={14}
+                          className={isGenerating ? 'spinning' : ''}
+                        />
+                        <span>{isGenerating ? 'Generating…' : 'Generate'}</span>
+                      </button>
+                      <button
+                        className="icon-button"
+                        aria-label="Undo last change"
+                        title="Undo last change"
+                        disabled={!history.length || isGenerating}
+                        onClick={undo}
+                      >
+                        <Undo2 size={16} />
+                      </button>
+                      <ExportMenu busy={isExporting} onExport={download} />
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -791,6 +872,35 @@ export default function App() {
                       </button>
                     ))}
                   </div>
+                  {design.texturesEnabled && (
+                    <label
+                      className="texture-picker"
+                      htmlFor="component-texture"
+                    >
+                      Texture
+                      <TextureSwatch texture={selected.texture ?? 'smooth'} />
+                      <select
+                        id="component-texture"
+                        value={selected.texture ?? 'smooth'}
+                        disabled={isGenerating}
+                        onChange={(event) =>
+                          retexture(event.target.value as TextureId)
+                        }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            event.preventDefault()
+                            deselectComponent()
+                          }
+                        }}
+                      >
+                        {TEXTURES.map((texture) => (
+                          <option key={texture.id} value={texture.id}>
+                            {texture.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <button
                     className="icon-button close-selection"
                     aria-label="Deselect component"
@@ -913,7 +1023,8 @@ export default function App() {
               <button
                 className="seed-copy"
                 onClick={copySeed}
-                title="Copy and reuse this seed"
+                aria-label={`Copy and reuse design seed ${design.seed}`}
+                title={`Copy and reuse seed: ${design.seed}`}
               >
                 <span>{design.seed}</span>
                 <Copy size={12} />

@@ -8,7 +8,12 @@ import {
   transformSettings,
   type CanvasTransform,
 } from './transforms'
-import { DEFAULT_SETTINGS, type Design, type GeneratorSettings } from './types'
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_TEXTURE_RULES,
+  type Design,
+  type GeneratorSettings,
+} from './types'
 
 const actions: CanvasTransform[] = [
   'flip-horizontal',
@@ -23,13 +28,57 @@ const design: Design = {
   maxComponentWidth: 5,
   maxComponentHeight: 2,
   mode: 'mondrian',
+  texturesEnabled: false,
+  avoidAdjacentColors: true,
+  avoidAdjacentTextures: false,
+  textureRules: structuredClone(DEFAULT_TEXTURE_RULES),
   seed: 'asymmetric-transform',
   components: [
-    { id: 'red', x: 0, y: 0, width: 3, height: 2, color: 'red' },
-    { id: 'blue', x: 3, y: 0, width: 4, height: 1, color: 'blue' },
-    { id: 'white', x: 3, y: 1, width: 4, height: 1, color: 'white' },
-    { id: 'black', x: 0, y: 2, width: 2, height: 2, color: 'black' },
-    { id: 'yellow', x: 2, y: 2, width: 5, height: 2, color: 'yellow' },
+    {
+      id: 'red',
+      x: 0,
+      y: 0,
+      width: 3,
+      height: 2,
+      color: 'red',
+      texture: 'smooth',
+    },
+    {
+      id: 'blue',
+      x: 3,
+      y: 0,
+      width: 4,
+      height: 1,
+      color: 'blue',
+      texture: 'smooth',
+    },
+    {
+      id: 'white',
+      x: 3,
+      y: 1,
+      width: 4,
+      height: 1,
+      color: 'white',
+      texture: 'smooth',
+    },
+    {
+      id: 'black',
+      x: 0,
+      y: 2,
+      width: 2,
+      height: 2,
+      color: 'black',
+      texture: 'smooth',
+    },
+    {
+      id: 'yellow',
+      x: 2,
+      y: 2,
+      width: 5,
+      height: 2,
+      color: 'yellow',
+      texture: 'smooth',
+    },
   ],
 }
 
@@ -203,12 +252,12 @@ describe('canvas transforms', () => {
     },
   )
 
-  it('exports rotated dimensions and rectangle geometry', () => {
+  it('exports rotated dimensions and rectangle geometry', async () => {
     const clockwise = transformDesign(design, 'rotate-clockwise')
-    const svg = renderDesignSvg(clockwise, false)
+    const svg = await renderDesignSvg(clockwise, false)
     expect(svg).toContain('WORBY wall design, 4 by 7 units')
     expect(svg).toContain(
-      '<rect x="2.025" y="0.025" width="1.95" height="2.95"',
+      `<rect x="${2 + 2.5 / 70}" y="${2.5 / 70}" width="${2 - 5 / 70}" height="${3 - 5 / 70}"`,
     )
   })
 })
