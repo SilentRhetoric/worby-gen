@@ -29,9 +29,17 @@ export interface ColorRule {
   min: number
   max: number
 }
+
+export const DEFAULT_TEXTURE_RULES = Object.fromEntries(
+  TEXTURES.map(({ id }) => [id, { min: 0, max: 100 }]),
+) as Record<TextureId, ColorRule>
+
 export interface GeneratorSettings {
   mode?: GenerationMode
   texturesEnabled?: boolean
+  avoidAdjacentColors?: boolean
+  avoidAdjacentTextures?: boolean
+  textureRules?: Record<TextureId, ColorRule>
   width: number
   height: number
   maxComponentWidth?: number
@@ -53,6 +61,9 @@ export interface WallComponent {
 export interface Design {
   mode?: GenerationMode
   texturesEnabled?: boolean
+  avoidAdjacentColors?: boolean
+  avoidAdjacentTextures?: boolean
+  textureRules?: Record<TextureId, ColorRule>
   width: number
   height: number
   maxComponentWidth?: number
@@ -67,6 +78,9 @@ export type GenerationResult =
 export const DEFAULT_SETTINGS: GeneratorSettings = {
   mode: 'balanced',
   texturesEnabled: false,
+  avoidAdjacentColors: true,
+  avoidAdjacentTextures: false,
+  textureRules: structuredClone(DEFAULT_TEXTURE_RULES),
   width: 12,
   height: 10,
   maxComponentWidth: 4,

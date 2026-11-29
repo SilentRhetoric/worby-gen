@@ -9,6 +9,20 @@ import { COMPONENT_INSET, componentFaceExtent } from './textureMaps'
 
 const palette = Object.fromEntries(COLORS.map((color) => [color.id, color.hex]))
 
+/** Keep custom and legacy seeds safe as portable, bounded download names. */
+export function getExportFilename(seed: string, format: 'png' | 'svg'): string {
+  const normalized = seed
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^A-Za-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80)
+    .replace(/-+$/g, '')
+  const basename = normalized || 'worby-design'
+  const reserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(basename)
+  return `${reserved ? `worby-${basename}` : basename}.${format}`
+}
+
 /** A self-contained vector image; no fonts, external assets, or live editor state. */
 export async function renderDesignSvg(
   design: Design,
@@ -79,7 +93,7 @@ export async function exportDesignSvg(
     new Blob([svg], {
       type: 'image/svg+xml;charset=utf-8',
     }),
-    `worby-${design.width}x${design.height}.svg`,
+    getExportFilename(design.seed, 'svg'),
   )
 }
 
@@ -126,7 +140,7 @@ export async function exportDesignPng(
         'image/png',
       )
     })
-    download(png, `worby-${design.width}x${design.height}.png`)
+    download(png, getExportFilename(design.seed, 'png'))
   } finally {
     URL.revokeObjectURL(url)
   }

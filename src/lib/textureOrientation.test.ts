@@ -3,7 +3,12 @@ import { generateDesign } from './generator'
 import { loadState, saveState, type SavedState } from './storage'
 import { getTextureOrientation } from './textureOrientation'
 import { transformDesign, type CanvasTransform } from './transforms'
-import { DEFAULT_SETTINGS, type Design, type TextureRotation } from './types'
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_TEXTURE_RULES,
+  type Design,
+  type TextureRotation,
+} from './types'
 
 const actions: CanvasTransform[] = [
   'rotate-clockwise',
@@ -35,6 +40,9 @@ function orientedDesign(rotation: TextureRotation, mirrored: boolean): Design {
     maxComponentWidth: 4,
     maxComponentHeight: 4,
     texturesEnabled: true,
+    avoidAdjacentColors: true,
+    avoidAdjacentTextures: false,
+    textureRules: structuredClone(DEFAULT_TEXTURE_RULES),
     mode: 'balanced',
     seed: 'physical-orientation',
     components: [
@@ -234,7 +242,7 @@ describe('physical texture orientation', () => {
       }
       expect(
         loadState({ getItem: () => JSON.stringify(state) }).settings,
-      ).toEqual(DEFAULT_SETTINGS)
+      ).toEqual({ ...DEFAULT_SETTINGS, seed: expect.any(String) })
       const setItem = vi.fn()
       saveState(state, { setItem })
       expect(setItem).not.toHaveBeenCalled()

@@ -8,7 +8,12 @@ import {
   transformSettings,
   type CanvasTransform,
 } from './transforms'
-import { DEFAULT_SETTINGS, type Design, type GeneratorSettings } from './types'
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_TEXTURE_RULES,
+  type Design,
+  type GeneratorSettings,
+} from './types'
 
 const actions: CanvasTransform[] = [
   'flip-horizontal',
@@ -24,6 +29,9 @@ const design: Design = {
   maxComponentHeight: 2,
   mode: 'mondrian',
   texturesEnabled: false,
+  avoidAdjacentColors: true,
+  avoidAdjacentTextures: false,
+  textureRules: structuredClone(DEFAULT_TEXTURE_RULES),
   seed: 'asymmetric-transform',
   components: [
     {

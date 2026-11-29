@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { exportDesignSvg, renderDesignSvg } from './export'
+import { exportDesignPng, exportDesignSvg, renderDesignSvg } from './export'
 import { COLORS, TEXTURES, type Design, type TextureId } from './types'
 import { COMPONENT_INSET, componentFaceExtent } from './textureMaps'
 
@@ -7,6 +7,57 @@ function imageDimensions(svg: string) {
   const dimensions = svg.match(/^<svg[^>]*width="(\d+)" height="(\d+)"/)
   if (!dimensions) throw new Error('Export must declare its raster dimensions')
   return { width: Number(dimensions[1]), height: Number(dimensions[2]) }
+}
+
+function mockImageDownloads(onClick?: () => void) {
+  vi.useFakeTimers()
+  const links: {
+    href: string
+    download: string
+    click: ReturnType<typeof vi.fn>
+    remove: ReturnType<typeof vi.fn>
+  }[] = []
+  const drawImage = vi.fn()
+  const canvas = {
+    width: 0,
+    height: 0,
+    getContext: () => ({ drawImage }),
+    toBlob: (callback: (blob: Blob) => void) =>
+      callback(new Blob(['image'], { type: 'image/png' })),
+  }
+  vi.stubGlobal('document', {
+    createElement: (tag: string) => {
+      if (tag === 'canvas') return canvas
+      const link = {
+        href: '',
+        download: '',
+        click: vi.fn(onClick),
+        remove: vi.fn(),
+      }
+      links.push(link)
+      return link
+    },
+    body: { appendChild: vi.fn() },
+  })
+  vi.stubGlobal(
+    'Image',
+    class {
+      naturalWidth = 2400
+      naturalHeight = 1800
+      onload: (() => void) | null = null
+      set src(_value: string) {
+        this.onload?.()
+      }
+    },
+  )
+  let objectUrls = 0
+  const revokeObjectURL = vi.fn()
+  vi.stubGlobal('URL', {
+    createObjectURL: () => `blob:image-download-${++objectUrls}`,
+    revokeObjectURL,
+  })
+  vi.stubGlobal('window', { setTimeout })
+  return { links, drawImage, revokeObjectURL }
 }
 
 describe('design image export', () => {
@@ -161,6 +212,56 @@ describe('design image export', () => {
     expect(svg).toContain('Smooth texture')
   })
 
+  it('names both image formats after the applied seed, including custom seeds', async () => {
+    const { links, drawImage } = mockImageDownloads()
+    for (const seed of ['amber-river-otter-123456', 'My_Custom-Seed']) {
+      await exportDesignSvg({ ...design, seed }, false)
+      await exportDesignPng({ ...design, seed }, false)
+    }
+    expect(links.map(({ download }) => download)).toEqual([
+      'amber-river-otter-123456.svg',
+      'amber-river-otter-123456.png',
+      'My_Custom-Seed.svg',
+      'My_Custom-Seed.png',
+    ])
+    expect(drawImage).toHaveBeenCalledTimes(2)
+    for (const link of links) {
+      expect(link.click).toHaveBeenCalledOnce()
+      expect(link.remove).toHaveBeenCalledOnce()
+    }
+  })
+
+  it('gives same-sized designs with different seeds different filenames', async () => {
+    const { links } = mockImageDownloads()
+    await exportDesignSvg({ ...design, seed: 'gentle-maple' }, false)
+    await exportDesignSvg({ ...design, seed: 'quiet-otter' }, false)
+    expect(links.map(({ download }) => download)).toEqual([
+      'gentle-maple.svg',
+      'quiet-otter.svg',
+    ])
+  })
+
+  it.each([
+    ['../../Café room\\tile\u0000\u202E.png', 'Cafe-room-tile-png'],
+    ['  clean   seed  ', 'clean-seed'],
+    ['con', 'worby-con'],
+    ['LPT9.', 'worby-LPT9'],
+    ['', 'worby-design'],
+    ['.../\\\u0000\u202E', 'worby-design'],
+    ['a'.repeat(200), 'a'.repeat(80)],
+  ])(
+    'safely names arbitrary seeds in both formats: %j',
+    async (seed, basename) => {
+      const { links } = mockImageDownloads()
+      await exportDesignSvg({ ...design, seed }, false)
+      await exportDesignPng({ ...design, seed }, false)
+      expect(links.map(({ download }) => download)).toEqual([
+        `${basename}.svg`,
+        `${basename}.png`,
+      ])
+    },
+  )
+
   it.each(['append', 'click'])(
     'releases the object URL and temporary anchor if download %s fails',
     async (failure) => {
@@ -192,6 +293,21 @@ describe('design image export', () => {
     },
   )
 
+  it('releases both PNG rendering and download resources if saving fails', async () => {
+    const error = new Error('Download failed')
+    const { links, revokeObjectURL } = mockImageDownloads(() => {
+      throw error
+    })
+
+    await expect(exportDesignPng(design, false)).rejects.toThrow(error)
+
+    expect(links[0].download).toBe('export-test.png')
+    expect(links[0].remove).toHaveBeenCalledOnce()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:image-download-1')
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:image-download-2')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('keeps a successful download readable briefly, then releases its object URL', async () => {
     vi.useFakeTimers()
     const link = { href: '', download: '', click: vi.fn(), remove: vi.fn() }
@@ -208,7 +324,7 @@ describe('design image export', () => {
 
     await exportDesignSvg(design, false)
 
-    expect(link.download).toBe('worby-4x3.svg')
+    expect(link.download).toBe('export-test.svg')
     expect(link.click).toHaveBeenCalledOnce()
     expect(link.remove).toHaveBeenCalledOnce()
     expect(revokeObjectURL).not.toHaveBeenCalled()

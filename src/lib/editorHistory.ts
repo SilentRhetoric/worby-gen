@@ -1,4 +1,10 @@
-import { COLORS, type Design, type GeneratorSettings } from './types'
+import {
+  COLORS,
+  DEFAULT_TEXTURE_RULES,
+  TEXTURES,
+  type Design,
+  type GeneratorSettings,
+} from './types'
 import { getComponentLimits } from './componentLimits'
 
 export interface AppliedInputs {
@@ -20,6 +26,8 @@ export interface HistoryEntry {
 function sameRules(a: GeneratorSettings, b: GeneratorSettings): boolean {
   const aLimits = getComponentLimits(a)
   const bLimits = getComponentLimits(b)
+  const aTextures = a.textureRules ?? DEFAULT_TEXTURE_RULES
+  const bTextures = b.textureRules ?? DEFAULT_TEXTURE_RULES
   return (
     a.width === b.width &&
     a.height === b.height &&
@@ -27,6 +35,13 @@ function sameRules(a: GeneratorSettings, b: GeneratorSettings): boolean {
     aLimits.maxHeight === bLimits.maxHeight &&
     (a.mode ?? 'balanced') === (b.mode ?? 'balanced') &&
     (a.texturesEnabled ?? false) === (b.texturesEnabled ?? false) &&
+    (a.avoidAdjacentColors ?? true) === (b.avoidAdjacentColors ?? true) &&
+    (a.avoidAdjacentTextures ?? false) === (b.avoidAdjacentTextures ?? false) &&
+    TEXTURES.every(
+      ({ id }) =>
+        aTextures[id].min === bTextures[id].min &&
+        aTextures[id].max === bTextures[id].max,
+    ) &&
     COLORS.every(
       ({ id }) =>
         a.colorRules[id].min === b.colorRules[id].min &&

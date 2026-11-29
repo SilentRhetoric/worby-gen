@@ -148,11 +148,11 @@ describe('texture settings validation and persistence', () => {
           ...state,
           settings: { ...state.settings, texturesEnabled: value },
         }).settings,
-      ).toEqual(DEFAULT_SETTINGS)
+      ).toEqual({ ...DEFAULT_SETTINGS, seed: expect.any(String) })
       expect(
         read({ ...state, design: { ...state.design, texturesEnabled: value } })
           .settings,
-      ).toEqual(DEFAULT_SETTINGS)
+      ).toEqual({ ...DEFAULT_SETTINGS, seed: expect.any(String) })
     },
   )
 
@@ -166,7 +166,10 @@ describe('texture settings validation and persistence', () => {
   ])('rejects unknown or malformed texture IDs: %j', (value) => {
     const state = texturedState()
     Object.assign(state.design.components[0], { texture: value })
-    expect(read(state).settings).toEqual(DEFAULT_SETTINGS)
+    expect(read(state).settings).toEqual({
+      ...DEFAULT_SETTINGS,
+      seed: expect.any(String),
+    })
     const setItem = vi.fn()
     saveState(state, { setItem })
     expect(setItem).not.toHaveBeenCalled()
@@ -175,7 +178,10 @@ describe('texture settings validation and persistence', () => {
   it('rejects textured components on a disabled design', () => {
     const state = texturedState()
     state.design.texturesEnabled = false
-    expect(read(state).settings).toEqual(DEFAULT_SETTINGS)
+    expect(read(state).settings).toEqual({
+      ...DEFAULT_SETTINGS,
+      seed: expect.any(String),
+    })
   })
 
   it('repairs an inconsistent off flag on reload without losing texture data or pending rules', () => {

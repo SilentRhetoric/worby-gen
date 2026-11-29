@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ArrowDownToLine, ArrowUpRight, ChevronDown } from 'lucide-react'
+import { ArrowDownToLine, ChevronDown } from 'lucide-react'
 
 type ExportFormat = 'png' | 'svg'
 
@@ -79,13 +79,13 @@ export function ExportMenu({
           <span>
             PNG image<small>High resolution · ready to share</small>
           </span>
-          <ArrowUpRight size={16} />
+          <ArrowDownToLine size={14} />
         </button>
         <button onClick={() => choose('svg')}>
           <span>
             SVG image<small>Scalable layout · textures included</small>
           </span>
-          <ArrowUpRight size={16} />
+          <ArrowDownToLine size={14} />
         </button>
         <p>Includes the current grid visibility.</p>
       </div>

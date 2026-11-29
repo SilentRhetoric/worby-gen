@@ -13,7 +13,7 @@ const steps = [
   },
   {
     title: 'Find your balance',
-    text: 'Choose the minimum and maximum area for each color. Percentages round up to whole grid units, then the largest counts are reduced to fit the canvas. Positive minimums keep at least one unit, and 0% stays zero. Ranges allow the generator to vary the balance within the adjusted limits.',
+    text: 'Expand Color area limits to choose the minimum and maximum area for each color. Percentages round up to whole grid units, then the largest counts are reduced to fit the canvas. Positive minimums keep at least one unit, and 0% stays zero. Use Avoid matching color neighbors to prefer different colors across shared edges, or turn it off for random placement within your rules.',
   },
   {
     title: 'Make it yours',
@@ -21,11 +21,11 @@ const steps = [
   },
   {
     title: 'Choose component sizes',
-    text: 'Set component width and height limits from 1 to 5 grid units (default 4 × 4). Turn on Textures, then Generate to mix Smooth and nine FINE finishes, independently of color. Turn textures off to make every component smooth immediately. Undo restores them.',
+    text: 'Set component width and height limits from 1 to 5 grid units (default 4 × 4). Enable textures and expand Texture area limits to set each finish’s min/max share. Avoid matching texture neighbors prefers different bordering finishes; off uses random placement within your limits. Generate applies both preferences and area limits, splitting tiles if needed. Turn textures off to make every component smooth immediately. Undo restores them.',
   },
   {
     title: 'Save and reproduce your design',
-    text: 'Everything runs in your browser. Your latest wall and settings are saved on this device. Add a seed to reproduce a generated design.',
+    text: 'Everything runs in your browser. Your latest wall and settings are saved on this device. Leave Seed blank for a new readable design name. The name below the canvas is also the PNG or SVG filename; select it to copy and reuse the seed with the same settings.',
   },
 ]
 
@@ -83,7 +83,6 @@ export function HelpDialog({
         >
           <X size={20} />
         </button>
-        <span className="eyebrow">QUICK GUIDE</span>
         <h2 id={titleId}>How it works</h2>
         {short ? (
           <>

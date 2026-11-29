@@ -75,9 +75,7 @@ export function WallPreview({
       const next = nextComponent(component, design.components, event.key)
       if (next) {
         onSelect(next.id)
-        document
-          .getElementById(`${titleId}-component-${next.id}`)
-          ?.focus({ preventScroll: true })
+        document.getElementById(`${titleId}-component-${next.id}`)?.focus()
       }
     }
   }
@@ -86,8 +84,8 @@ export function WallPreview({
     <div
       className="wall-preview"
       style={{
-        width: `${zoom}%`,
-        height: `${zoom}%`,
+        width: `min(${zoom}cqw, ${(zoom * design.width) / design.height}cqh)`,
+        height: `min(${(zoom * design.height) / design.width}cqw, ${zoom}cqh)`,
       }}
     >
       <svg
