@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react'
 import {
   ArrowUpRight,
   Check,
@@ -16,7 +22,7 @@ import {
   X,
 } from 'lucide-react'
 import { WallPreview } from './components/WallPreview'
-import { NumericInput } from './components/NumericInput'
+import { AreaLimits } from './components/AreaLimits'
 import { DimensionStepper } from './components/DimensionStepper'
 import { HelpDialog } from './components/HelpDialog'
 import { ExportMenu } from './components/ExportMenu'
@@ -38,7 +44,8 @@ import {
 } from './lib/generator'
 import { exportDesignPng, exportDesignSvg } from './lib/export'
 import { loadState, saveState } from './lib/storage'
-import { newSeed } from './lib/seeds'
+import { MAX_SEED_LENGTH, newSeed } from './lib/seeds'
+import { MAX_GRID_DIMENSION } from './lib/gridLimits'
 import { TextureSwatch } from './lib/textures'
 import {
   getComponentLimits,
@@ -62,9 +69,6 @@ import {
 } from './lib/types'
 
 const COMPACT_LAYOUT = '(max-width: 760px), (max-height: 860px)'
-const percentFormatter = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 8,
-})
 const MODES: { id: GenerationMode; label: string; description: string }[] = [
   {
     id: 'balanced',
@@ -106,38 +110,20 @@ export default function App() {
   const [edited, setEdited] = useState(initial.edited)
   const [notice, setNotice] = useState('')
   const controlsRef = useRef<HTMLElement>(null)
+  const wallRef = useRef<SVGSVGElement>(null)
+  const compositionHeadingRef = useRef<HTMLHeadingElement>(null)
+  const selectedSwatchRef = useRef<HTMLButtonElement>(null)
+  const editFocusPending = useRef(false)
   const generationTimer = useRef<number | null>(null)
   const settingsRevision = useRef(0)
   const areas = getColorAreas(design)
   const totalArea = design.width * design.height
   const selected = design.components.find((c) => c.id === selectedId)
   const componentLimits = getComponentLimits(settings)
-  const minTotal = COLORS.reduce(
-    (sum, color) => sum + settings.colorRules[color.id].min,
-    0,
-  )
-  const maxTotal = COLORS.reduce(
-    (sum, color) => sum + settings.colorRules[color.id].max,
-    0,
-  )
   const validGrid = isValidGrid(settings.width, settings.height)
   const validColorRules = isValidColorRules(settings.colorRules)
   const cellBounds =
     validGrid && validColorRules ? getColorUnitBounds(settings) : null
-  const roundedTotals = cellBounds
-    ? COLORS.reduce(
-        (totals, { id }) => [
-          totals[0] + cellBounds[id][0],
-          totals[1] + cellBounds[id][1],
-        ],
-        [0, 0],
-      )
-    : null
-  const roundedTotalsValid =
-    roundedTotals &&
-    roundedTotals[0] <= settings.width * settings.height &&
-    roundedTotals[1] >= settings.width * settings.height
-  const totalsValid = Boolean(roundedTotalsValid)
   const designBounds = validColorRules
     ? getColorUnitBounds({
         ...settings,
@@ -153,8 +139,16 @@ export default function App() {
     })
 
   useEffect(() => {
-    saveState({ settings, design, seedInput, showGrid, dirty, edited })
-  }, [settings, design, seedInput, showGrid, dirty, edited])
+    saveState({
+      settings,
+      design,
+      seedInput,
+      showGrid,
+      dirty,
+      edited,
+      appliedInputs,
+    })
+  }, [settings, design, seedInput, showGrid, dirty, edited, appliedInputs])
 
   useEffect(() => {
     if (!notice) return
@@ -170,33 +164,11 @@ export default function App() {
     return () => media.removeEventListener('change', updateLayout)
   }, [])
 
-  const deselectComponent = useCallback(() => {
-    document
-      .querySelector<SVGGElement>('.wall-component[aria-pressed="true"]')
-      ?.focus({ preventScroll: true })
-    setSelectedId(null)
-  }, [])
-
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (
-        event.target instanceof HTMLElement &&
-        (event.target.matches('input, textarea, select') ||
-          event.target.isContentEditable)
-      )
-        return
-      if (
-        event.key === 'Escape' &&
-        !event.defaultPrevented &&
-        !helpOpen &&
-        !controlsRef.current?.matches(':popover-open')
-      ) {
-        deselectComponent()
-      }
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [helpOpen, deselectComponent])
+  useLayoutEffect(() => {
+    if (!editFocusPending.current) return
+    editFocusPending.current = false
+    selectedSwatchRef.current?.focus()
+  }, [selectedId])
 
   useEffect(
     () => () => {
@@ -218,6 +190,38 @@ export default function App() {
         settingsAfter,
       }),
     )
+  }
+
+  function openComponentEditor(id: string) {
+    if (generationTimer.current !== null) return
+    if (selectedId === id) {
+      selectedSwatchRef.current?.focus()
+    } else {
+      editFocusPending.current = true
+      setSelectedId(id)
+    }
+  }
+
+  function deselectComponent() {
+    const wall = wallRef.current
+    if (wall && !wall.contains(wall.ownerDocument.activeElement)) {
+      wall
+        .querySelector<SVGGElement>('.wall-component[aria-pressed="true"]')
+        ?.focus()
+    }
+    setSelectedId(null)
+  }
+
+  function handleSelectionEscape(event: KeyboardEvent) {
+    if (
+      event.key !== 'Escape' ||
+      event.defaultPrevented ||
+      !selected ||
+      controlsRef.current?.matches(':popover-open')
+    )
+      return
+    event.preventDefault()
+    deselectComponent()
   }
 
   function updateSettings(update: Partial<GeneratorSettings>) {
@@ -351,7 +355,7 @@ export default function App() {
 
   function undo() {
     const previous = history.at(-1)
-    if (!previous) return
+    if (!previous || generationTimer.current !== null) return
     const restored = restoreHistoryEntry(previous, settings, seedInput)
     settingsRevision.current++
     setSettings(restored.settings)
@@ -396,7 +400,7 @@ export default function App() {
         Skip to design workspace
       </a>
       <header className="site-header">
-        <a className="brand" href="#" aria-label="Worby Generator home">
+        <div className="brand">
           <span className="brand-mark" aria-hidden="true">
             <i />
             <i />
@@ -408,7 +412,7 @@ export default function App() {
             worby<span className="brand-divider">/</span>
             <span className="brand-sub">generator</span>
           </span>
-        </a>
+        </div>
         <div className="header-right">
           <button
             className="generate-button mobile-generate"
@@ -450,6 +454,26 @@ export default function App() {
           >
             <div className="controls-heading">
               <h2>Design rules</h2>
+              <button
+                className="reset-button"
+                title="Reset all generation rules"
+                aria-label="Reset all generation rules"
+                disabled={isGenerating}
+                onClick={() => {
+                  updateSettings(structuredClone(DEFAULT_SETTINGS))
+                  setSeedInput('')
+                }}
+              >
+                <ListRestart size={15} aria-hidden="true" />
+              </button>
+              <button
+                className="icon-button close-settings"
+                aria-label="Close rules"
+                popoverTarget="generation-settings"
+                popoverTargetAction="hide"
+              >
+                <X size={16} />
+              </button>
               <div
                 className="limited-controls-views"
                 role="group"
@@ -489,26 +513,6 @@ export default function App() {
                   Textures
                 </button>
               </div>
-              <button
-                className="reset-button"
-                title="Reset all generation rules"
-                aria-label="Reset all generation rules"
-                disabled={isGenerating}
-                onClick={() => {
-                  updateSettings(structuredClone(DEFAULT_SETTINGS))
-                  setSeedInput('')
-                }}
-              >
-                <ListRestart size={15} aria-hidden="true" />
-              </button>
-              <button
-                className="icon-button close-settings"
-                aria-label="Close rules"
-                popoverTarget="generation-settings"
-                popoverTargetAction="hide"
-              >
-                <X size={16} />
-              </button>
             </div>
 
             <section
@@ -541,7 +545,9 @@ export default function App() {
             >
               <div className="section-heading">
                 <h3>Canvas</h3>
-                <span className="section-meta">Up to 20 × 20</span>
+                <span className="section-meta">
+                  Up to {MAX_GRID_DIMENSION} × {MAX_GRID_DIMENSION}
+                </span>
               </div>
               <div className="dimensions">
                 <DimensionStepper
@@ -550,7 +556,9 @@ export default function App() {
                   value={settings.width}
                   onChange={(width) => updateSettings({ width })}
                 />
-                <span className="dimension-times">×</span>
+                <span className="dimension-times" aria-hidden="true">
+                  ×
+                </span>
                 <DimensionStepper
                   id="grid-height"
                   label="Height"
@@ -560,7 +568,11 @@ export default function App() {
               </div>
               <div className="section-footnote">
                 <Grid2X2 size={13} />
-                <span>{settings.width * settings.height} grid units</span>
+                <span>
+                  {validGrid
+                    ? `${settings.width * settings.height} grid units`
+                    : `Use whole dimensions from 1 to ${MAX_GRID_DIMENSION}`}
+                </span>
               </div>
             </section>
 
@@ -583,7 +595,9 @@ export default function App() {
                     updateSettings({ maxComponentWidth })
                   }
                 />
-                <span className="dimension-times">×</span>
+                <span className="dimension-times" aria-hidden="true">
+                  ×
+                </span>
                 <DimensionStepper
                   id="component-max-height"
                   label="Max height"
@@ -615,77 +629,17 @@ export default function App() {
                   updateSettings({ avoidAdjacentColors })
                 }
               />
-              <details className="area-limits">
-                <summary>Color area limits</summary>
-                <div className="area-table">
-                  <div className="area-table-head">
-                    <span>COLOR</span>
-                    <span>MIN %</span>
-                    <span>MAX %</span>
-                  </div>
-                  {COLORS.map((color) => (
-                    <div className="area-rule" key={color.id}>
-                      <label htmlFor={`${color.id}-min`}>
-                        <span
-                          className={`color-dot ${color.id}`}
-                          style={{ background: color.hex }}
-                        />
-                        {color.name}
-                      </label>
-                      {(['min', 'max'] as const).map((bound) => (
-                        <div className="area-bound" key={bound}>
-                          <NumericInput
-                            id={`${color.id}-${bound}`}
-                            aria-label={`${color.name} ${bound === 'min' ? 'minimum' : 'maximum'} percentage`}
-                            aria-describedby={`${color.id}-${bound}-units`}
-                            min={0}
-                            max={100}
-                            value={settings.colorRules[color.id][bound]}
-                            onValueChange={(value) =>
-                              updateSettings({
-                                colorRules: {
-                                  ...settings.colorRules,
-                                  [color.id]: {
-                                    ...settings.colorRules[color.id],
-                                    [bound]: value,
-                                  },
-                                },
-                              })
-                            }
-                          />
-                          <span
-                            id={`${color.id}-${bound}-units`}
-                            className="unit-hint"
-                          >
-                            {cellBounds?.[color.id][bound === 'min' ? 0 : 1] ??
-                              '—'}{' '}
-                            {cellBounds?.[color.id][bound === 'min' ? 0 : 1] ===
-                            1
-                              ? 'unit'
-                              : 'units'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                  <div className={`area-total ${totalsValid ? '' : 'invalid'}`}>
-                    <span>Range totals</span>
-                    <span>{percentFormatter.format(minTotal)}%</span>
-                    <span>{percentFormatter.format(maxTotal)}%</span>
-                  </div>
-                  <div
-                    className={`area-total unit-total ${roundedTotalsValid ? '' : 'invalid'}`}
-                  >
-                    <span>Adjusted units</span>
-                    <span>{roundedTotals?.[0] ?? '—'}</span>
-                    <span>{roundedTotals?.[1] ?? '—'}</span>
-                  </div>
-                </div>
-                <p className="input-hint">
-                  Round up, then reduce the largest counts to fit the canvas. 0%
-                  stays 0.
-                </p>
-              </details>
+              <AreaLimits
+                kind="color"
+                options={COLORS}
+                rules={settings.colorRules}
+                unitBounds={cellBounds}
+                totalUnits={settings.width * settings.height}
+                onChange={(colorRules) => updateSettings({ colorRules })}
+              >
+                Round up, then reduce the largest counts to fit the canvas. 0%
+                stays 0.
+              </AreaLimits>
             </section>
 
             <TextureSettings
@@ -703,7 +657,7 @@ export default function App() {
                 value={seedInput}
                 placeholder="New random name"
                 aria-describedby="seed-hint"
-                maxLength={80}
+                maxLength={MAX_SEED_LENGTH}
                 onChange={(e) => {
                   settingsRevision.current++
                   setSeedInput(e.target.value)
@@ -723,7 +677,7 @@ export default function App() {
             <div className="studio-tools">
               <div className="studio-toolbar">
                 <div className="composition-name">
-                  <h2>
+                  <h2 ref={compositionHeadingRef} tabIndex={-1}>
                     {design.width} × {design.height}
                   </h2>
                   <span className="applied-mode">
@@ -753,7 +707,7 @@ export default function App() {
                         aria-label="Unit grid"
                         title="Toggle unit grid"
                         aria-pressed={showGrid}
-                        onClick={() => setShowGrid(!showGrid)}
+                        onClick={() => setShowGrid((current) => !current)}
                       >
                         <Grid2X2 size={14} /> Grid
                       </button>
@@ -817,7 +771,7 @@ export default function App() {
                         className="icon-button"
                         aria-label="Undo last change"
                         title="Undo last change"
-                        disabled={!history.length || isGenerating}
+                        aria-disabled={!history.length || isGenerating}
                         onClick={undo}
                       >
                         <Undo2 size={16} />
@@ -829,7 +783,10 @@ export default function App() {
               </div>
 
               {selected && (
-                <div className="component-editor">
+                <div
+                  className="component-editor"
+                  onKeyDown={handleSelectionEscape}
+                >
                   <div className="selected-info">
                     <div>
                       <strong>
@@ -849,6 +806,11 @@ export default function App() {
                     {COLORS.map((color) => (
                       <button
                         key={color.id}
+                        ref={
+                          selected.color === color.id
+                            ? selectedSwatchRef
+                            : undefined
+                        }
                         style={{ background: color.hex }}
                         className={`edit-swatch ${color.id} ${selected.color === color.id ? 'chosen' : ''}`}
                         aria-label={`Change selected component to ${color.name.toLowerCase()}`}
@@ -886,12 +848,6 @@ export default function App() {
                         onChange={(event) =>
                           retexture(event.target.value as TextureId)
                         }
-                        onKeyDown={(event) => {
-                          if (event.key === 'Escape') {
-                            event.preventDefault()
-                            deselectComponent()
-                          }
-                        }}
                       >
                         {TEXTURES.map((texture) => (
                           <option key={texture.id} value={texture.id}>
@@ -926,6 +882,7 @@ export default function App() {
                     onClick={() => {
                       setErrors([])
                       setWarnings([])
+                      compositionHeadingRef.current?.focus()
                     }}
                   >
                     <X size={15} />
@@ -937,19 +894,15 @@ export default function App() {
               <div
                 aria-busy={isGenerating}
                 className={`wall-scroll ${isGenerating ? 'generating' : ''}`}
+                onKeyDown={handleSelectionEscape}
               >
                 <WallPreview
                   design={design}
                   showGrid={showGrid}
                   selectedId={selectedId}
                   onSelect={setSelectedId}
-                  onEdit={() =>
-                    requestAnimationFrame(() => {
-                      document
-                        .querySelector<HTMLButtonElement>('.edit-swatch.chosen')
-                        ?.focus({ preventScroll: true })
-                    })
-                  }
+                  onEdit={openComponentEditor}
+                  svgRef={wallRef}
                   zoom={zoom}
                 />
               </div>
@@ -961,15 +914,16 @@ export default function App() {
             >
               <div className="details-title">
                 <span
-                  className={`rule-status ${edited && !currentRulesMet && !dirty ? 'overridden' : ''}`}
+                  className={`rule-status ${!currentRulesMet && !dirty ? 'overridden' : ''}`}
                 >
                   {dirty ? (
                     <>
                       <span className="pending-dot" /> Generate to apply rules
                     </>
-                  ) : edited && !currentRulesMet ? (
+                  ) : !currentRulesMet ? (
                     <>
-                      <span className="pending-dot" /> Manually adjusted
+                      <span className="pending-dot" />{' '}
+                      {edited ? 'Manually adjusted' : 'Outside color rules'}
                     </>
                   ) : (
                     <>
@@ -1035,12 +989,10 @@ export default function App() {
       </main>
 
       <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
-      {notice && (
-        <div className="toast" role="status">
-          <Check size={16} />
-          {notice}
-        </div>
-      )}
+      <div className={notice ? 'toast' : 'sr-only'} role="status">
+        {notice && <Check size={16} aria-hidden="true" />}
+        {notice}
+      </div>
       <div className="sr-only" aria-live="polite">
         {isGenerating
           ? 'Generating composition'

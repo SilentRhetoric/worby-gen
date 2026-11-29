@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Layers3, X } from 'lucide-react'
+import { MAX_COMPONENT_DIMENSION } from '../lib/componentLimits'
+import { MAX_GRID_DIMENSION } from '../lib/gridLimits'
 
 const SHORT_HELP = '(max-height: 760px)'
 const steps = [
@@ -9,7 +11,7 @@ const steps = [
   },
   {
     title: 'Make room',
-    text: 'Set a wall from 1 × 1 to 20 × 20 grid units.',
+    text: `Set a wall from 1 × 1 to ${MAX_GRID_DIMENSION} × ${MAX_GRID_DIMENSION} grid units.`,
   },
   {
     title: 'Find your balance',
@@ -21,7 +23,7 @@ const steps = [
   },
   {
     title: 'Choose component sizes',
-    text: 'Set component width and height limits from 1 to 5 grid units (default 4 × 4). Enable textures and expand Texture area limits to set each finish’s min/max share. Avoid matching texture neighbors prefers different bordering finishes; off uses random placement within your limits. Generate applies both preferences and area limits, splitting tiles if needed. Turn textures off to make every component smooth immediately. Undo restores them.',
+    text: `Set component width and height limits from 1 to ${MAX_COMPONENT_DIMENSION} grid units (default 4 × 4). Enable textures and expand Texture area limits to set each finish’s min/max share. Avoid matching texture neighbors prefers different bordering finishes. Turning it off uses random placement within your limits. Generate applies both preferences and area limits, splitting tiles if needed. Turn textures off to make every component smooth immediately. Undo restores them.`,
   },
   {
     title: 'Save and reproduce your design',
@@ -37,6 +39,7 @@ export function HelpDialog({
   onClose: () => void
 }) {
   const helpRef = useRef<HTMLDialogElement>(null)
+  const nextRef = useRef<HTMLButtonElement>(null)
   const titleId = useId()
   const stepId = useId()
   const [page, setPage] = useState(0)
@@ -109,11 +112,15 @@ export function HelpDialog({
                 className="help-previous"
                 aria-controls={stepId}
                 disabled={page === 0}
-                onClick={() => setPage((current) => current - 1)}
+                onClick={() => {
+                  if (page === 1) nextRef.current?.focus()
+                  setPage((current) => current - 1)
+                }}
               >
                 <ArrowLeft size={16} /> Previous
               </button>
               <button
+                ref={nextRef}
                 type="button"
                 className="generate-button"
                 aria-controls={stepId}

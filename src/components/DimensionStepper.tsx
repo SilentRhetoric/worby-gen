@@ -1,13 +1,14 @@
 import { Minus, Plus } from 'lucide-react'
 import { NumericInput } from './NumericInput'
 import { stepNumericValue } from '../lib/numericInput'
+import { MAX_GRID_DIMENSION } from '../lib/gridLimits'
 
 export function DimensionStepper({
   id,
   label,
   value,
   onChange,
-  max = 20,
+  max = MAX_GRID_DIMENSION,
 }: {
   id: string
   label: string

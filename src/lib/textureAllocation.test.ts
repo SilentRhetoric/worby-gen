@@ -161,6 +161,28 @@ describe('texture area bounds', () => {
 })
 
 describe('texture area assignment', () => {
+  it('rejects invalid geometry and terminates when a random draw cannot select a finish', () => {
+    const settings = {
+      width: 2,
+      height: 2,
+      textureRules: rules({
+        smooth: { min: 0, max: 75 },
+        dots: { min: 0, max: 75 },
+      }),
+    }
+    expect(() =>
+      assignTextureAreas(
+        [tile('invalid', 0, 0, 2, Number.POSITIVE_INFINITY)],
+        settings,
+        random(),
+        false,
+      ),
+    ).toThrow('bounded component geometry')
+    expect(() =>
+      assignTextureAreas([tile('one', 0, 0, 2, 2)], settings, () => NaN, false),
+    ).toThrow('Unable to assign the remaining texture area')
+  })
+
   it.each([false, true])(
     'keeps unbounded seeded behavior and geometry with avoidance=%s',
     (avoid) => {

@@ -1,3 +1,4 @@
+import { isValidGrid } from './gridLimits'
 import { COLORS, type ColorId, type WallComponent } from './types'
 import { matchingColorEdgeShare } from './adjacency'
 import {
@@ -300,10 +301,11 @@ function componentsFromFields(
 ): WallComponent[] {
   const components: WallComponent[] = []
   for (const field of fields) {
+    const widths = printableSpans(field.width, maxWidth)
     let y = field.y
     for (const height of printableSpans(field.height, maxHeight)) {
       let x = field.x
-      for (const width of printableSpans(field.width, maxWidth)) {
+      for (const width of widths) {
         components.push({
           id: `component-${components.length + 1}`,
           x,
@@ -339,12 +341,7 @@ export function generateMondrianComponents(
     )
   }
   if (
-    !Number.isInteger(width) ||
-    width < 1 ||
-    width > 20 ||
-    !Number.isInteger(height) ||
-    height < 1 ||
-    height > 20 ||
+    !isValidGrid(width, height) ||
     COLORS.some(
       ({ id }) => !Number.isInteger(targets[id]) || targets[id] < 0,
     ) ||

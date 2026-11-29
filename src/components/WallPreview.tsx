@@ -1,4 +1,4 @@
-import { useId, type KeyboardEvent } from 'react'
+import { useId, useState, type KeyboardEvent, type Ref } from 'react'
 import { COLORS, type Design, type WallComponent } from '../lib/types'
 import {
   getComponentTexture,
@@ -13,7 +13,8 @@ export interface WallPreviewProps {
   showGrid: boolean
   selectedId: string | null
   onSelect: (id: string) => void
-  onEdit?: () => void
+  onEdit?: (id: string) => void
+  svgRef?: Ref<SVGSVGElement>
   zoom: number
 }
 
@@ -29,22 +30,20 @@ function nextComponent(
   const centerY = component.y + component.height / 2
   const horizontal = direction === 'ArrowLeft' || direction === 'ArrowRight'
   const positive = direction === 'ArrowRight' || direction === 'ArrowDown'
-  return components
-    .filter((candidate) => {
-      if (candidate.id === component.id) return false
-      const delta = horizontal
-        ? candidate.x + candidate.width / 2 - centerX
-        : candidate.y + candidate.height / 2 - centerY
-      return positive ? delta > 0 : delta < 0
-    })
-    .sort((a, b) => {
-      const distance = (candidate: WallComponent) => {
-        const dx = Math.abs(candidate.x + candidate.width / 2 - centerX)
-        const dy = Math.abs(candidate.y + candidate.height / 2 - centerY)
-        return horizontal ? dx + dy * 3 : dy + dx * 3
-      }
-      return distance(a) - distance(b)
-    })[0]
+  let nearest: WallComponent | undefined
+  let nearestDistance = Infinity
+  for (const candidate of components) {
+    const dx = candidate.x + candidate.width / 2 - centerX
+    const dy = candidate.y + candidate.height / 2 - centerY
+    const offset = horizontal ? dx : dy
+    if (positive ? offset <= 0 : offset >= 0) continue
+    const distance = Math.abs(offset) + 3 * Math.abs(horizontal ? dy : dx)
+    if (distance < nearestDistance) {
+      nearestDistance = distance
+      nearest = candidate
+    }
+  }
+  return nearest
 }
 
 export function WallPreview({
@@ -53,29 +52,37 @@ export function WallPreview({
   selectedId,
   onSelect,
   onEdit,
+  svgRef,
   zoom,
 }: WallPreviewProps) {
   const titleId = useId()
   const descriptionId = useId()
   const gradientId = useId().replaceAll(':', '')
   const texturePrefix = `wall-texture-${useId().replaceAll(':', '')}`
+  const [focusedId, setFocusedId] = useState<string | null>(null)
+  const tabStopId = design.components.some(({ id }) => id === focusedId)
+    ? focusedId
+    : (selectedId ?? design.components[0]?.id)
 
   function handleKey(
     event: KeyboardEvent<SVGGElement>,
     component: WallComponent,
   ) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
-      onSelect(component.id)
-      onEdit?.()
+      const activate = onEdit ?? onSelect
+      activate(component.id)
     } else if (
       ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
     ) {
       event.preventDefault()
       const next = nextComponent(component, design.components, event.key)
       if (next) {
-        onSelect(next.id)
-        document.getElementById(`${titleId}-component-${next.id}`)?.focus()
+        const target = event.currentTarget.ownerSVGElement?.getElementById(
+          `${titleId}-component-${next.id}`,
+        )
+        if (target instanceof SVGElement) target.focus()
       }
     }
   }
@@ -89,6 +96,7 @@ export function WallPreview({
       }}
     >
       <svg
+        ref={svgRef}
         className="wall-svg"
         xmlns="http://www.w3.org/2000/svg"
         viewBox={`0 0 ${design.width} ${design.height}`}
@@ -102,8 +110,8 @@ export function WallPreview({
           WORBY wall design, {design.width} by {design.height} units
         </title>
         <desc id={descriptionId}>
-          Select a component to change its color or texture. Use arrow keys to
-          move between components.
+          Use the arrow keys to move between components. Press Enter or Space to
+          edit a component’s color or texture.
         </desc>
         <defs>
           <TextureDefinitions
@@ -137,15 +145,15 @@ export function WallPreview({
                 key={component.id}
                 className={`wall-component${selected ? ' is-selected' : ''}`}
                 role="button"
-                tabIndex={selected || (!selectedId && index === 0) ? 0 : -1}
+                tabIndex={tabStopId === component.id ? 0 : -1}
                 aria-pressed={selected}
                 aria-label={`Component ${index + 1}: ${component.color}, ${getTextureName(texture)} texture, ${component.width} by ${component.height} units, column ${component.x + 1}, row ${component.y + 1}`}
                 onClick={(event) => {
                   event.currentTarget.focus({ preventScroll: true })
                   onSelect(component.id)
                 }}
+                onFocus={() => setFocusedId(component.id)}
                 onKeyDown={(event) => handleKey(event, component)}
-                style={{ cursor: 'pointer', outline: 'none' }}
               >
                 <rect
                   x={component.x + inset}

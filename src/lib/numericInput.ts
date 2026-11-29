@@ -1,3 +1,16 @@
+const decimalFormatter = new Intl.NumberFormat('en-US', {
+  useGrouping: false,
+  maximumSignificantDigits: 17,
+})
+
+/** Format finite stored values using the plain decimal syntax the input accepts. */
+export function formatNumericDraft(value: number): string {
+  const text = String(value)
+  return text.includes('e') && Number.isFinite(value)
+    ? decimalFormatter.format(value)
+    : text
+}
+
 /** Parse a complete decimal draft without treating a cleared field as zero. */
 export function parseNumericDraft(
   draft: string,

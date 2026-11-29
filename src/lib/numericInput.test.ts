@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   commitNumericDraft,
+  formatNumericDraft,
   parseNumericDraft,
   stepNumericValue,
 } from './numericInput'
@@ -21,6 +22,18 @@ describe('numeric editing', () => {
     expect(parseNumericDraft('.5')).toBe(0.5)
     expect(parseNumericDraft('00.50')).toBe(0.5)
     expect(parseNumericDraft(' 25.5 ')).toBe(25.5)
+  })
+
+  it('normalizes exponent-sized values to valid decimal drafts', () => {
+    expect(formatNumericDraft(1e-9)).toBe('0.000000001')
+    for (const value of [
+      Number.MIN_VALUE,
+      -1.2345678901234567e-8,
+      1e21,
+      Number.MAX_VALUE,
+    ]) {
+      expect(parseNumericDraft(formatNumericDraft(value))).toBe(value)
+    }
   })
 
   it('restores the last whole number when a dimension draft is fractional', () => {

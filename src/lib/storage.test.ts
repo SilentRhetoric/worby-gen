@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getAppliedInputs, hasPendingChanges } from './editorHistory'
 import * as generator from './generator'
 import * as seeds from './seeds'
 import { loadState, saveState, STORAGE_KEY, type SavedState } from './storage'
@@ -169,6 +170,83 @@ describe('saved compositions', () => {
     )
     expect(seeds.newSeed).not.toHaveBeenCalled()
     expect(state.seedInput).toBe('')
+  })
+
+  it('retains the applied rules and seed so a pending edit can be reverted after reload', () => {
+    const state = snapshot()
+    const appliedInputs = getAppliedInputs(state)
+    const setItem = vi.fn()
+    saveState(
+      {
+        ...state,
+        appliedInputs,
+        settings: { ...state.settings, maxComponentWidth: 6 },
+        seedInput: 'next-seed',
+        dirty: true,
+      },
+      { setItem },
+    )
+
+    const restored = loadState({ getItem: () => setItem.mock.calls[0][1] })
+    expect(restored.settings.maxComponentWidth).toBe(6)
+    expect(restored.seedInput).toBe('next-seed')
+    expect(restored.design).toEqual(state.design)
+    expect(restored.dirty).toBe(true)
+    expect(restored.appliedInputs).toEqual(appliedInputs)
+    expect(
+      hasPendingChanges(getAppliedInputs(restored), state.settings, ''),
+    ).toBe(false)
+  })
+
+  it('keeps the wall when stored applied inputs are unrelated to its seed', () => {
+    const state = snapshot()
+    const setItem = vi.fn()
+    saveState(
+      {
+        ...state,
+        appliedInputs: {
+          settings: { ...state.settings, seed: 'unrelated-seed' },
+          seedInput: 'unrelated-seed',
+        },
+      },
+      { setItem },
+    )
+    const restored = loadState({ getItem: () => setItem.mock.calls[0][1] })
+    expect(restored.design).toEqual(state.design)
+    expect(restored.settings).toEqual(state.settings)
+    expect(restored.appliedInputs).toBeNull()
+    expect(restored.dirty).toBe(true)
+  })
+
+  it('derives the pending status from persisted applied inputs instead of a stale flag', () => {
+    const state = snapshot()
+    const setItem = vi.fn()
+    saveState(
+      { ...state, appliedInputs: getAppliedInputs(state), dirty: true },
+      { setItem },
+    )
+    const restored = loadState({ getItem: () => setItem.mock.calls[0][1] })
+    expect(restored.dirty).toBe(false)
+  })
+
+  it('keeps the textures draft independent from a textured wall', () => {
+    const state = snapshot()
+    state.settings.texturesEnabled = true
+    state.design.texturesEnabled = true
+    state.design.components[0].texture = 'dots'
+    const setItem = vi.fn()
+    const pending = {
+      ...state,
+      appliedInputs: getAppliedInputs(state),
+      settings: { ...state.settings, texturesEnabled: false },
+      dirty: true,
+    }
+
+    saveState(pending, { setItem })
+
+    expect(loadState({ getItem: () => setItem.mock.calls[0][1] })).toEqual(
+      pending,
+    )
   })
 
   it.each([
@@ -599,7 +677,10 @@ describe('saved compositions', () => {
     expect(read(raw)).toEqual(state)
     const setItem = vi.fn()
     saveState(raw, { setItem })
-    expect(JSON.parse(setItem.mock.calls[0][1])).toEqual(state)
+    expect(JSON.parse(setItem.mock.calls[0][1])).toEqual({
+      ...state,
+      version: 2,
+    })
   })
 
   it.each([

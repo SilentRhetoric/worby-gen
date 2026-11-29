@@ -60,11 +60,12 @@ button {
   gap: 5px;
   border-radius: 3px;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   cursor: default;
   opacity: 0.35;
 }
-button:hover:not(:disabled) {
+button:hover:not(:disabled, [aria-disabled='true']) {
   background-color: var(--hover);
 }
 a {
@@ -148,7 +149,7 @@ p {
 .brand-divider {
   margin: 0 8px;
   font-weight: 400;
-  color: #a4a99b;
+  color: var(--muted);
 }
 .brand-sub {
   font-size: 12px;
@@ -163,10 +164,13 @@ p {
 }
 .text-button {
   padding: 5px 0;
+  min-height: 24px;
+  min-width: 24px;
 }
 .reference-link {
   display: flex;
   align-items: center;
+  min-height: 24px;
   gap: 5px;
   color: var(--muted);
 }
@@ -305,7 +309,7 @@ main {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #959e87;
+  color: var(--muted);
   height: var(--control-height);
   align-self: flex-end;
 }
@@ -323,6 +327,7 @@ main {
 }
 .area-limits summary {
   cursor: pointer;
+  min-height: 24px;
   padding: 5px 0;
   font-size: 11px;
   font-weight: 500;
@@ -336,6 +341,7 @@ main {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: 24px;
   gap: 8px;
   font-size: 11px;
   font-weight: 500;
@@ -480,7 +486,8 @@ input[aria-invalid='true'] {
   padding-top: 0;
   margin-top: 4px;
 }
-.area-total.invalid {
+.area-total.invalid,
+.input-hint.invalid {
   color: #b3483b;
 }
 .input-hint {
@@ -514,7 +521,7 @@ input[aria-invalid='true'] {
   font-size: 11px;
 }
 .seed-section input::placeholder {
-  color: #6e7565;
+  color: var(--muted);
   opacity: 1;
 }
 .studio {
@@ -624,13 +631,6 @@ input[aria-invalid='true'] {
   color: var(--muted);
   border-radius: 2px;
 }
-.transform-controls button[aria-disabled='true'] {
-  cursor: default;
-  opacity: 0.35;
-}
-.transform-controls button[aria-disabled='true']:hover {
-  background: none;
-}
 .generate-button {
   display: flex;
   align-items: center;
@@ -643,7 +643,7 @@ input[aria-invalid='true'] {
   width: 100%;
   font-size: 11px;
 }
-.generate-button:hover:not(:disabled) {
+.generate-button:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--accent-hover);
 }
 .toolbar-generate {
@@ -725,6 +725,10 @@ input[aria-invalid='true'] {
   display: block;
   width: 100%;
   height: 100%;
+}
+.wall-component {
+  cursor: pointer;
+  outline: none;
 }
 .wall-component:hover .wall-focus-ring,
 .wall-component:focus-visible .wall-focus-ring {
@@ -904,6 +908,7 @@ input[aria-invalid='true'] {
 .seed-copy {
   display: flex;
   min-width: 0;
+  min-height: 24px;
   max-width: 100%;
   margin-left: auto;
   align-items: center;
@@ -936,9 +941,13 @@ input[aria-invalid='true'] {
 }
 .message > div {
   flex: 1;
+  max-height: min(24dvh, 140px);
+  overflow: auto;
 }
 .message > button {
   padding: 0;
+  width: 24px;
+  height: 24px;
 }
 .message p + p {
   margin-top: 3px;
@@ -1169,9 +1178,6 @@ input[aria-invalid='true'] {
     padding: 6px;
     font-size: 9px;
   }
-  .header-right {
-    gap: 12px;
-  }
   .brand-word {
     font-size: 19px;
   }
@@ -1337,29 +1343,6 @@ input[aria-invalid='true'] {
     font-size: 10px;
     line-height: 1.45;
   }
-  .dialog-inner {
-    padding: 16px;
-  }
-  .dialog-inner h2 {
-    margin: 8px 0 10px;
-    font-size: 20px;
-  }
-  .dialog-inner ol {
-    font-size: 10px;
-    line-height: 1.5;
-  }
-  .dialog-inner li {
-    margin-bottom: 6px;
-  }
-  .sizes-note {
-    padding: 8px 0;
-    margin: 8px 0;
-  }
-  .privacy-note {
-    margin: 8px 0;
-    font-size: 9px;
-    line-height: 1.5;
-  }
 }
 @media (max-height: 600px) {
   .area-rule input {
@@ -1376,14 +1359,8 @@ input[aria-invalid='true'] {
   .controls-heading {
     min-height: 30px;
   }
-  .mode-options button {
-    height: 24px;
-  }
 }
 @media (max-height: 380px) {
-  .controls .unit-hint {
-    display: none;
-  }
   .controls-heading {
     min-height: 28px;
   }
@@ -1400,70 +1377,6 @@ input[aria-invalid='true'] {
   }
   .mode-options {
     padding: 1px;
-  }
-}
-@media (max-width: 479px) and (max-height: 700px) {
-  .dialog-inner {
-    padding: 12px;
-  }
-  .dialog-inner h2 {
-    margin: 6px 0;
-  }
-  .dialog-inner ol {
-    margin: 6px 0;
-  }
-  .dialog-inner li {
-    margin-bottom: 4px;
-  }
-  .sizes-note,
-  .privacy-note {
-    margin: 6px 0;
-  }
-  .sizes-note p {
-    line-height: 1.5;
-  }
-  .dialog-inner > .generate-button {
-    padding: 8px 10px;
-  }
-}
-@media (min-width: 600px) and (max-height: 600px) {
-  .help-dialog {
-    max-width: 760px;
-  }
-  .dialog-inner {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px 20px;
-  }
-  .dialog-inner h2 {
-    grid-column: 1 / -1;
-  }
-  .dialog-inner h2 {
-    margin: 0;
-  }
-  .dialog-inner ol {
-    grid-column: 1;
-    grid-row: 3 / 6;
-    margin: 0;
-  }
-  .sizes-note,
-  .privacy-note,
-  .dialog-inner > .generate-button {
-    grid-column: 2;
-    margin: 0;
-  }
-}
-@media (min-width: 600px) and (max-height: 380px) {
-  .help-dialog {
-    max-width: 900px;
-  }
-  .dialog-inner {
-    padding: 12px;
-    gap: 6px 16px;
-  }
-  .dialog-inner ol {
-    font-size: 9.5px;
-    line-height: 1.4;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1542,13 +1455,6 @@ input[aria-invalid='true'] {
 }
 .skip-link:focus {
   transform: none;
-}
-.export-button[aria-disabled='true'] {
-  cursor: default;
-  opacity: 0.35;
-}
-.export-button[aria-disabled='true']:hover {
-  background: none;
 }
 @media (forced-colors: active) {
   .wall-svg,
@@ -1637,13 +1543,6 @@ input[aria-invalid='true'] {
 .limited-controls-views {
   display: none;
 }
-.generate-button[aria-disabled='true'] {
-  cursor: default;
-  opacity: 0.35;
-}
-.generate-button[aria-disabled='true']:hover {
-  background: var(--accent);
-}
 @media (max-width: 380px), (max-height: 500px) {
   .controls:popover-open {
     grid-template-columns: minmax(0, 1fr);
@@ -1653,7 +1552,6 @@ input[aria-invalid='true'] {
   }
   .limited-controls-views {
     display: inline-flex;
-    order: 1;
     flex-basis: 100%;
     gap: 2px;
     margin-left: 0;
@@ -1727,6 +1625,14 @@ input[aria-invalid='true'] {
   }
   .controls .input-hint {
     display: block;
+  }
+}
+@media (max-height: 500px) {
+  .studio {
+    overflow: auto;
+  }
+  .canvas-area {
+    min-height: 120px;
   }
 }
 @media (forced-colors: active) {

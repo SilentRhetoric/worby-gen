@@ -7,7 +7,7 @@ A client-only React and TypeScript app for generating, editing, and exporting mo
 Use Node.js 22.12 or newer.
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
@@ -17,8 +17,11 @@ Open the local URL printed by Vite. Your current design and settings are saved i
 npm test           # Generator and export checks
 npm run typecheck  # Strict TypeScript checks
 npm run build      # Type-check and produce static files in dist/
+npm run format:check
 npm run preview    # Preview the production build
 ```
+
+The production HTML includes a Content Security Policy for static hosting. It permits scripts, styles, fonts, and texture requests from the app's origin, plus embedded and object-URL images for export. If your hosting service supplies the policy as an HTTP header, configure `frame-ancestors` there when you need to restrict embedding.
 
 ## Design rules
 
@@ -60,6 +63,6 @@ python -m unittest discover -s scripts -p 'test_*.py'
 python scripts/build-texture-maps.py
 ```
 
-The script validates the binary meshes, projects the +Y surface in the X/Z plane, rasterizes the frontmost triangle heights, and derives neutral relief lighting. It writes 36 PNGs to `src/assets/textures/` and records physical bounds, resolution, front coverage, and source/map SHA-256 hashes in `src/lib/texture-map-manifest.json`. These generated assets are checked in; Python and the source models are not needed to build or run the app.
+The script validates the binary meshes, projects the +Y surface in the X/Z plane, rasterizes the frontmost triangle heights, and derives neutral relief lighting. It finishes baking all 36 PNGs before replacing the files in `src/assets/textures/` and the manifest in `src/lib/texture-map-manifest.json`. The manifest records physical bounds, resolution, front coverage, and source/map SHA-256 hashes. These generated assets are checked in; Python and the source models are not needed to build or run the app.
 
 The Mondrian mode takes its composition cues from the [Philadelphia Museum of Art's description of _Composition with Blue_](https://www.philamuseum.org/objects/53955) and [MoMA's Mondrian collection catalogue](https://www.moma.org/documents/moma_catalogue_2445_300297548.pdf): horizontal and vertical divisions, unequal rectangular fields, white space, and primary colors.

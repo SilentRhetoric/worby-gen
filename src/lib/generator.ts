@@ -1,15 +1,27 @@
+import {
+  hasValidAreaRules,
+  isValidAreaRule,
+  readFiniteAreaRules,
+  roundAreaRules,
+} from './areaRules'
+import { isValidGrid, MAX_GRID_DIMENSION } from './gridLimits'
+import { MAX_SEED_LENGTH } from './seeds'
 import { improveComposition } from './composition'
 import {
   assignTextureAreas,
   validateTextureSettings,
 } from './textureAllocation'
-import { getComponentLimits, isValidComponentLimit } from './componentLimits'
+import {
+  getComponentLimits,
+  isValidComponentLimit,
+  MAX_COMPONENT_DIMENSION,
+} from './componentLimits'
 import { generateMondrianComponents } from './mondrian'
 import {
   COLORS,
   DEFAULT_TEXTURE_RULES,
+  TEXTURES,
   type ColorId,
-  type ColorRule,
   type Design,
   type GenerationResult,
   type GeneratorSettings,
@@ -17,39 +29,16 @@ import {
 } from './types'
 
 const COLOR_IDS = COLORS.map(({ id }) => id)
+const TEXTURE_IDS = TEXTURES.map(({ id }) => id)
 
-/** Shared by generation, editing, and persisted-state validation. */
-export function isValidGrid(width: unknown, height: unknown): boolean {
-  return [width, height].every(
-    (dimension) =>
-      typeof dimension === 'number' &&
-      Number.isInteger(dimension) &&
-      dimension >= 1 &&
-      dimension <= 20,
-  )
-}
-
-export function isValidColorRule(value: unknown): value is ColorRule {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const rule = value as Partial<ColorRule>
-  return (
-    typeof rule.min === 'number' &&
-    typeof rule.max === 'number' &&
-    Number.isFinite(rule.min) &&
-    Number.isFinite(rule.max) &&
-    rule.min >= 0 &&
-    rule.max <= 100 &&
-    rule.min <= rule.max
-  )
-}
+export { isValidGrid } from './gridLimits'
+export { isValidAreaRule as isValidColorRule } from './areaRules'
 
 /** Aggregate feasibility is checked separately after whole-unit rounding. */
 export function isValidColorRules(
   value: unknown,
 ): value is GeneratorSettings['colorRules'] {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const rules = value as Partial<GeneratorSettings['colorRules']>
-  return COLORS.every(({ id }) => isValidColorRule(rules[id]))
+  return hasValidAreaRules(value, COLOR_IDS)
 }
 
 function emptyAreas(): Record<ColorId, number> {
@@ -64,82 +53,21 @@ export function getColorAreas(design: Design): Record<ColorId, number> {
   return areas
 }
 
-function emptyBounds(): Record<ColorId, [number, number]> {
-  return {
-    white: [0, 0],
-    black: [0, 0],
-    red: [0, 0],
-    blue: [0, 0],
-    yellow: [0, 0],
-  }
-}
-
-/**
- * Convert all colors together: round up, then remove excess units from the
- * largest eligible count. Palette order breaks ties. Positive bounds stay at
- * least one; fixed rules stay fixed when their minimum is adjusted.
- * Incomplete numeric input returns zero bounds; validateSettings reports it.
- */
+/** Incomplete numeric input returns zero bounds; validateSettings reports it. */
 export function getColorUnitBounds(
   settings: GeneratorSettings,
 ): Record<ColorId, [number, number]> {
-  const bounds = emptyBounds()
   if (
     !settings ||
     !isValidGrid(settings.width, settings.height) ||
     !isValidColorRules(settings.colorRules)
   )
-    return bounds
-
-  const area = settings.width * settings.height
-  // Tolerance handles numerical noise at whole-unit boundaries, while the explicit
-  // positive floor prevents even a very small positive percentage becoming zero.
-  const roundUp = (percentage: number) =>
-    percentage === 0
-      ? 0
-      : Math.max(1, Math.ceil((percentage * area) / 100 - 1e-9))
-  for (const { id } of COLORS) {
-    const { min, max } = settings.colorRules[id]
-    bounds[id] = [roundUp(min), roundUp(max)]
-  }
-
-  function reduceLargest(bound: 0 | 1) {
-    let total = COLORS.reduce((sum, { id }) => sum + bounds[id][bound], 0)
-    while (total > area) {
-      let largest: ColorId | undefined
-      for (const { id } of COLORS) {
-        const rule = settings.colorRules[id]
-        const positiveFloor = rule[bound === 0 ? 'min' : 'max'] > 0 ? 1 : 0
-        const floor =
-          bound === 0 ? positiveFloor : Math.max(bounds[id][0], positiveFloor)
-        if (
-          bounds[id][bound] > floor &&
-          (largest === undefined || bounds[id][bound] > bounds[largest][bound])
-        )
-          largest = id
-      }
-      // A tiny grid may not fit one unit per positive bound. Preserve those
-      // bounds; minimum conflicts are explained by validateSettings.
-      if (largest === undefined) break
-      bounds[largest][bound]--
-      if (
-        bound === 0 &&
-        settings.colorRules[largest].min === settings.colorRules[largest].max
-      )
-        bounds[largest][1]--
-      total--
-    }
-  }
-
-  reduceLargest(0)
-  // Maximums totaling more than 100% express flexible ranges, so retain their
-  // capacity rather than forcing every generated design to use the same mix.
-  const maxPercentageTotal = COLORS.reduce(
-    (sum, { id }) => sum + settings.colorRules[id].max,
-    0,
+    return roundAreaRules(COLOR_IDS, 0)
+  return roundAreaRules(
+    COLOR_IDS,
+    settings.width * settings.height,
+    settings.colorRules,
   )
-  if (maxPercentageTotal <= 100 + 1e-9) reduceLargest(1)
-  return bounds
 }
 
 export function getColorCellBounds(
@@ -176,24 +104,32 @@ export function validateSettings(settings: GeneratorSettings): string[] {
     typeof settings.avoidAdjacentTextures !== 'boolean'
   )
     errors.push('Avoid matching texture neighbors must be enabled or disabled.')
-  if (settings.texturesEnabled)
+  if (settings.texturesEnabled === true)
     errors.push(...validateTextureSettings(settings))
   if (typeof settings.seed !== 'string')
     errors.push(
       'The seed must be text. Clear the seed field to generate a new one.',
     )
+  else if (settings.seed.length > MAX_SEED_LENGTH)
+    errors.push(
+      `The seed must contain no more than ${MAX_SEED_LENGTH} characters.`,
+    )
   if (!isValidGrid(settings.width, settings.height)) {
-    errors.push('Grid width and height must be whole numbers between 1 and 20.')
+    errors.push(
+      `Grid width and height must be whole numbers between 1 and ${MAX_GRID_DIMENSION}.`,
+    )
   }
   const { maxWidth, maxHeight } = getComponentLimits(settings)
   if (!isValidComponentLimit(maxWidth) || !isValidComponentLimit(maxHeight)) {
     errors.push(
-      'Maximum component width and height must be whole numbers between 1 and 5.',
+      `Maximum component width and height must be whole numbers between 1 and ${MAX_COMPONENT_DIMENSION}.`,
     )
   }
+  const rules = settings.colorRules
+  const hasRuleMap = rules && typeof rules === 'object' && !Array.isArray(rules)
   for (const { id, name } of COLORS) {
-    const rule = settings.colorRules?.[id]
-    if (!isValidColorRule(rule)) {
+    const rule = hasRuleMap && Object.hasOwn(rules, id) ? rules[id] : undefined
+    if (!isValidAreaRule(rule)) {
       errors.push(
         `${name} needs a minimum and maximum between 0% and 100%, with minimum ≤ maximum.`,
       )
@@ -292,22 +228,22 @@ function packComponents(
   const maxHeight = Math.min(height, componentMaxHeight)
   const components: WallComponent[] = []
   const scanColumns = random() < 0.5
+  // Occupancy only grows, so the first free cell never moves back in scan order.
+  const gridIndex = scanColumns
+    ? (offset: number) =>
+        (offset % height) * width + Math.floor(offset / height)
+    : (offset: number) => offset
+  const contacts = new Uint8Array(COLOR_IDS.length)
+  const contact = (index: number) => {
+    const colorIndex = grid[index] - 1
+    if (colorIndex >= 0) contacts[colorIndex]++
+  }
+  let cursor = 0
   let cellsLeft = totalArea
 
   while (cellsLeft > 0) {
-    let anchor = 0
-    if (scanColumns) {
-      let found = false
-      for (let x = 0; x < width && !found; x++) {
-        for (let y = 0; y < height; y++) {
-          if (!grid[y * width + x]) {
-            anchor = y * width + x
-            found = true
-            break
-          }
-        }
-      }
-    } else while (grid[anchor]) anchor++
+    let anchor = gridIndex(cursor)
+    while (grid[anchor]) anchor = gridIndex(++cursor)
     const x = anchor % width
     const y = Math.floor(anchor / width)
     let availableWidth = Math.min(maxWidth, width - x)
@@ -325,21 +261,20 @@ function packComponents(
       for (let w = 1; w <= availableWidth; w++) {
         const area = w * h
         const compactness = Math.sqrt(Math.min(w, h) / Math.max(w, h))
-        // Inspect every occupied cell along all four edges, including neighbors
-        // below or to the right of a gap in a partially completed tiling.
-        const contacts = new Uint8Array(5)
-        const contact = (index: number) => {
-          if (grid[index]) contacts[grid[index] - 1]++
+        let contactCount = 0
+        if (avoidAdjacentColors) {
+          // Include neighbors below or to the right of a partially filled gap.
+          contacts.fill(0)
+          for (let dx = 0; dx < w; dx++) {
+            if (y > 0) contact((y - 1) * width + x + dx)
+            if (y + h < height) contact((y + h) * width + x + dx)
+          }
+          for (let dy = 0; dy < h; dy++) {
+            if (x > 0) contact((y + dy) * width + x - 1)
+            if (x + w < width) contact((y + dy) * width + x + w)
+          }
+          contactCount = contacts.reduce((sum, count) => sum + count, 0)
         }
-        for (let dx = 0; dx < w; dx++) {
-          if (y > 0) contact((y - 1) * width + x + dx)
-          if (y + h < height) contact((y + h) * width + x + dx)
-        }
-        for (let dy = 0; dy < h; dy++) {
-          if (x > 0) contact((y + dy) * width + x - 1)
-          if (x + w < width) contact((y + dy) * width + x + w)
-        }
-        const contactCount = contacts.reduce((sum, count) => sum + count, 0)
         for (let colorIndex = 0; colorIndex < COLOR_IDS.length; colorIndex++) {
           const color = COLOR_IDS[colorIndex]
           if (remaining[color] < area) continue
@@ -443,9 +378,9 @@ export function generateDesign(settings: GeneratorSettings): GenerationResult {
       texturesEnabled,
       avoidAdjacentColors,
       avoidAdjacentTextures,
-      textureRules: structuredClone(
-        settings.textureRules ?? DEFAULT_TEXTURE_RULES,
-      ),
+      textureRules:
+        readFiniteAreaRules(settings.textureRules, TEXTURE_IDS) ??
+        structuredClone(DEFAULT_TEXTURE_RULES),
       components: components.map((component) => ({
         ...component,
         x: flipX ? width - component.x - component.width : component.x,

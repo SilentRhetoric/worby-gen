@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { getComponentLimits } from './componentLimits'
+import { MAX_SEED_LENGTH } from './seeds'
 import {
   generateDesign,
   getColorAreas,
@@ -13,6 +14,7 @@ import {
 import {
   COLORS,
   DEFAULT_SETTINGS,
+  DEFAULT_TEXTURE_RULES,
   type Design,
   type GeneratorSettings,
 } from './types'
@@ -82,6 +84,17 @@ describe('shared generation input validation', () => {
     expect(isValidColorRules(null)).toBe(false)
     expect(isValidColorRules([])).toBe(false)
   })
+
+  it('does not read area rules or bounds from an object prototype', () => {
+    const colorRules = Object.create(
+      DEFAULT_SETTINGS.colorRules,
+    ) as GeneratorSettings['colorRules']
+    expect(isValidColorRules(colorRules)).toBe(false)
+    expect(isValidColorRule(Object.create({ min: 0, max: 100 }))).toBe(false)
+    expect(generateDesign({ ...DEFAULT_SETTINGS, colorRules }).error).toContain(
+      'White needs a minimum and maximum',
+    )
+  })
 })
 
 function assertValidDesign(design: Design, settings: GeneratorSettings) {
@@ -139,6 +152,34 @@ describe('WORBY constrained generation', () => {
     expect(
       generateDesign({ ...DEFAULT_SETTINGS, seed: 'another-wall' }).design,
     ).not.toEqual(generateDesign(DEFAULT_SETTINGS).design)
+  })
+
+  it('uses the same seed limit as the editor and saved designs', () => {
+    const seed = 's'.repeat(MAX_SEED_LENGTH)
+    expect(generateDesign({ ...DEFAULT_SETTINGS, seed }).design?.seed).toBe(
+      seed,
+    )
+    expect(
+      generateDesign({ ...DEFAULT_SETTINGS, seed: `${seed}s` }).error,
+    ).toContain(`no more than ${MAX_SEED_LENGTH} characters`)
+  })
+
+  it('keeps finite inactive texture drafts in a bounded snapshot', () => {
+    const textureRules = {
+      ...DEFAULT_TEXTURE_RULES,
+      smooth: { min: 70, max: 30, extra: () => {} },
+      extra: () => {},
+    }
+    const result = generateDesign({ ...DEFAULT_SETTINGS, textureRules })
+    expect(result.design?.textureRules).toEqual({
+      ...DEFAULT_TEXTURE_RULES,
+      smooth: { min: 70, max: 30 },
+    })
+    const malformed = generateDesign({
+      ...DEFAULT_SETTINGS,
+      textureRules: { ...textureRules, smooth: { min: NaN, max: 100 } },
+    })
+    expect(malformed.design?.textureRules).toEqual(DEFAULT_TEXTURE_RULES)
   })
 
   it('balances rounded fixed shares by lowering the largest count to fit the grid', () => {

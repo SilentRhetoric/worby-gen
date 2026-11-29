@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { generateDesign } from './generator'
 import { loadState, saveState, type SavedState } from './storage'
 import { getTextureOrientation } from './textureOrientation'
+import { renderTextureOverlay } from './textures'
 import { transformDesign, type CanvasTransform } from './transforms'
 import {
   DEFAULT_SETTINGS,
@@ -62,6 +63,23 @@ function orientedDesign(rotation: TextureRotation, mirrored: boolean): Design {
 }
 
 describe('physical texture orientation', () => {
+  it('uses the portrait defaults for malformed orientation and omits invalid SVG positions', () => {
+    const component = {
+      ...orientedDesign(0, false).components[0],
+      width: 1,
+      textureRotation: '90',
+      textureMirrored: 'true',
+    } as unknown as Design['components'][number]
+    expect(getTextureOrientation(component)).toEqual({
+      rotation: 90,
+      mirrored: false,
+    })
+    expect(renderTextureOverlay('test', 'dots', { ...component, x: NaN })).toBe(
+      '',
+    )
+    expect(renderTextureOverlay('test', 'dots', component)).toContain('r90-m0')
+  })
+
   it('keeps legacy portrait source defaults distinct from explicit stored angles', () => {
     for (const height of [2, 3]) {
       expect(getTextureOrientation({ width: 1, height })).toEqual({

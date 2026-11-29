@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { isValidGrid } from './gridLimits'
 import {
   TEXTURES,
   type Design,
@@ -72,17 +73,15 @@ export function getTextureOverlaySpec(
   if (
     texture === 'smooth' ||
     !TEXTURES.some(({ id }) => id === texture) ||
-    ![width, height].every(
-      (size) => Number.isInteger(size) && size >= 1 && size <= 20,
-    )
+    !isValidGrid(width, height)
   )
     return null
   const faceWidth = componentFaceExtent(width)
   const faceHeight = componentFaceExtent(height)
   const { rotation, mirrored } = getTextureOrientation({
+    ...orientation,
     width,
     height,
-    ...orientation,
   })
   const swaps = rotation === 90 || rotation === 270
   const exact = getTextureMap(
@@ -304,6 +303,7 @@ export function renderTextureOverlay(
   component: Pick<WallComponent, 'x' | 'y' | 'width' | 'height'> &
     OrientationMetadata,
 ): string {
+  if (!Number.isFinite(component.x) || !Number.isFinite(component.y)) return ''
   const spec = getTextureOverlaySpec(
     texture,
     component.width,

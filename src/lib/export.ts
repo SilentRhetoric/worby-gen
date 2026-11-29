@@ -5,9 +5,9 @@ import {
   renderTextureDefinitions,
   renderTextureOverlay,
 } from './textures'
+import { isValidGridDimension } from './gridLimits'
+import { MAX_SEED_LENGTH } from './seeds'
 import { COMPONENT_INSET, componentFaceExtent } from './textureMaps'
-
-const palette = Object.fromEntries(COLORS.map((color) => [color.id, color.hex]))
 
 /** Keep custom and legacy seeds safe as portable, bounded download names. */
 export function getExportFilename(seed: string, format: 'png' | 'svg'): string {
@@ -16,7 +16,7 @@ export function getExportFilename(seed: string, format: 'png' | 'svg'): string {
     .replace(/\p{M}/gu, '')
     .replace(/[^A-Za-z0-9_-]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 80)
+    .slice(0, MAX_SEED_LENGTH)
     .replace(/-+$/g, '')
   const basename = normalized || 'worby-design'
   const reserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(basename)
@@ -28,42 +28,76 @@ export async function renderDesignSvg(
   design: Design,
   showGrid: boolean,
 ): Promise<string> {
+  const { width: wallWidth, height: wallHeight, components } = design
+  if (
+    !isValidGridDimension(wallWidth) ||
+    !isValidGridDimension(wallHeight) ||
+    !Array.isArray(components) ||
+    components.length > wallWidth * wallHeight
+  )
+    throw new Error('The wall has invalid export dimensions.')
+
+  // Keep SVG interpolation limited to bounded numbers and known palette values.
+  const panels = components.map((component) => {
+    const { x, y, width, height, textureRotation, textureMirrored } = component
+    const color = COLORS.find(({ id }) => id === component.color)
+    if (
+      !color ||
+      !Number.isInteger(x) ||
+      !Number.isInteger(y) ||
+      x < 0 ||
+      y < 0 ||
+      !isValidGridDimension(width) ||
+      !isValidGridDimension(height) ||
+      x + width > wallWidth ||
+      y + height > wallHeight
+    )
+      throw new Error('A component has invalid export geometry or color.')
+    return {
+      x,
+      y,
+      width,
+      height,
+      color,
+      texture: getComponentTexture(design, component),
+      textureRotation,
+      textureMirrored,
+    }
+  })
+
   const margin = 0.3
-  const viewWidth = design.width + margin * 2
-  const viewHeight = design.height + margin * 2
+  const viewWidth = wallWidth + margin * 2
+  const viewHeight = wallHeight + margin * 2
   const scale = 2400 / Math.max(viewWidth, viewHeight)
   const width = Math.round(viewWidth * scale)
   const height = Math.round(viewHeight * scale)
   const texturePrefix = 'worby-texture'
   const textureDefinitions = await renderTextureDefinitions(
     texturePrefix,
-    design.components.map((component) => ({
-      ...component,
-      texture: getComponentTexture(design, component),
-    })),
+    panels,
   )
-  const panels = design.components
+  const panelMarkup = panels
     .map((component, index) => {
       const x = component.x + COMPONENT_INSET
       const y = component.y + COMPONENT_INSET
-      const texture = getComponentTexture(design, component)
-      const colorName =
-        COLORS.find(({ id }) => id === component.color)?.name.toLowerCase() ??
-        'unknown'
+      const { color, texture } = component
       const rectangle = `x="${x}" y="${y}" width="${componentFaceExtent(component.width)}" height="${componentFaceExtent(component.height)}"`
-      return `<g><title>Component ${index + 1}: ${colorName}, ${getTextureName(texture)} texture, ${component.width} by ${component.height} units</title><rect ${rectangle} fill="${palette[component.color]}"/>${renderTextureOverlay(texturePrefix, texture, component)}</g>`
+      return `<g><title>Component ${index + 1}: ${color.name.toLowerCase()}, ${getTextureName(texture)} texture, ${component.width} by ${component.height} units</title><rect ${rectangle} fill="${color.hex}"/>${renderTextureOverlay(texturePrefix, texture, component)}</g>`
     })
     .join('')
-  const verticalLines = Array.from(
-    { length: design.width - 1 },
-    (_, i) =>
-      `<line x1="${i + 1}" y1="0" x2="${i + 1}" y2="${design.height}"/>`,
-  ).join('')
-  const horizontalLines = Array.from(
-    { length: design.height - 1 },
-    (_, i) => `<line x1="0" y1="${i + 1}" x2="${design.width}" y2="${i + 1}"/>`,
-  ).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${viewWidth} ${viewHeight}"><title>WORBY wall design, ${design.width} by ${design.height} units</title>${textureDefinitions ? `<defs>${textureDefinitions}</defs>` : ''}<rect width="${viewWidth}" height="${viewHeight}" fill="#f7f6f2"/><g transform="translate(${margin} ${margin})"><rect width="${design.width}" height="${design.height}" fill="#000000"/>${panels}${showGrid ? `<g stroke="#181915" stroke-opacity="0.22" stroke-width="0.012" stroke-dasharray="0.035 0.05">${verticalLines}${horizontalLines}</g>` : ''}</g></svg>`
+  let gridMarkup = ''
+  if (showGrid) {
+    const verticalLines = Array.from(
+      { length: wallWidth - 1 },
+      (_, i) => `<line x1="${i + 1}" y1="0" x2="${i + 1}" y2="${wallHeight}"/>`,
+    ).join('')
+    const horizontalLines = Array.from(
+      { length: wallHeight - 1 },
+      (_, i) => `<line x1="0" y1="${i + 1}" x2="${wallWidth}" y2="${i + 1}"/>`,
+    ).join('')
+    gridMarkup = `<g stroke="#181915" stroke-opacity="0.22" stroke-width="0.012" stroke-dasharray="0.035 0.05">${verticalLines}${horizontalLines}</g>`
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${viewWidth} ${viewHeight}"><title>WORBY wall design, ${wallWidth} by ${wallHeight} units</title>${textureDefinitions ? `<defs>${textureDefinitions}</defs>` : ''}<rect width="${viewWidth}" height="${viewHeight}" fill="#f7f6f2"/><g transform="translate(${margin} ${margin})"><rect width="${wallWidth}" height="${wallHeight}" fill="#000000"/>${panelMarkup}${gridMarkup}</g></svg>`
 }
 
 function download(blob: Blob, filename: string): void {

@@ -9,7 +9,9 @@ The source STLs stay local; only the PNGs and measured provenance are checked in
 import argparse
 import hashlib
 import json
+import os
 import struct
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -72,12 +74,13 @@ def read_front(path, size):
     with path.open("rb") as source:
         source.seek(80)
         count_bytes = source.read(4)
-    if len(count_bytes) != 4:
-        raise ValueError(f"Truncated STL: {path}")
-    count = struct.unpack("<I", count_bytes)[0]
-    if count == 0 or count > 10_000_000 or path.stat().st_size != 84 + count * 50:
-        raise ValueError(f"Unexpected binary STL size: {path}")
-    faces = np.memmap(path, dtype=STL_FACE, mode="r", offset=84, shape=(count,))
+        if len(count_bytes) != 4:
+            raise ValueError(f"Truncated STL: {path}")
+        count = struct.unpack("<I", count_bytes)[0]
+        expected_size = 84 + count * STL_FACE.itemsize
+        if not 1 <= count <= 10_000_000 or os.fstat(source.fileno()).st_size != expected_size:
+            raise ValueError(f"Unexpected binary STL size: {path}")
+        faces = np.memmap(source, dtype=STL_FACE, mode="r", offset=84, shape=(count,))
     vertices = faces["vertices"]
     if not np.isfinite(vertices).all():
         raise ValueError(f"Nonfinite STL coordinates: {path}")
@@ -155,34 +158,62 @@ def sha256(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
+def find_sources(input_dir):
+    for directory, texture in TEXTURES.items():
+        sources = sorted((input_dir / directory).glob("*.stl"))
+        for size in SIZES:
+            matches = [p for p in sources if size in p.name.lower()]
+            if len(matches) != 1:
+                raise ValueError(f"Expected one {directory}/{size} source, found {len(matches)}")
+            yield texture, size, matches[0]
+
+
+def bake_maps(input_dir, output_dir, manifest_path):
+    sources = list(find_sources(input_dir))
+    output_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # Finish validating and rendering the entire pack before replacing any outputs.
+    with (
+        tempfile.TemporaryDirectory(dir=output_dir.parent) as temp_output,
+        tempfile.TemporaryDirectory(dir=manifest_path.parent) as temp_manifest,
+    ):
+        stage = Path(temp_output)
+        manifest = []
+        for texture, size, source in sources:
+            width_units, height_units = SIZES[size]
+            surface, metadata = read_front(source, size)
+            filename = f"{texture}-{size}.png"
+            destination = stage / filename
+            relief_image(surface).save(destination, optimize=True)
+            manifest.append({
+                "key": f"{texture}-{size}", "texture": texture,
+                "widthUnits": width_units, "heightUnits": height_units,
+                "pixelWidth": surface.shape[1], "pixelHeight": surface.shape[0],
+                "source": source.relative_to(input_dir).as_posix(),
+                "sourceSha256": sha256(source), "mapSha256": sha256(destination),
+                **metadata,
+            })
+            print(
+                f"Baked {filename}: {surface.shape[1]}×{surface.shape[0]}, "
+                f"{destination.stat().st_size:,} bytes",
+                flush=True,
+            )
+        staged_manifest = Path(temp_manifest) / manifest_path.name
+        staged_manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        for entry in manifest:
+            filename = f"{entry['key']}.png"
+            (stage / filename).replace(output_dir / filename)
+        staged_manifest.replace(manifest_path)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=Path("references/textures"))
     parser.add_argument("--output", type=Path, default=Path("src/assets/textures"))
     parser.add_argument("--manifest", type=Path, default=Path("src/lib/texture-map-manifest.json"))
     args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=True)
-    manifest = []
-    for directory, texture in TEXTURES.items():
-        sources = sorted((args.input / directory).glob("*.stl"))
-        for size, (width_units, height_units) in SIZES.items():
-            matches = [p for p in sources if size in p.name.lower()]
-            if len(matches) != 1:
-                raise ValueError(f"Expected one {directory}/{size} source, found {len(matches)}")
-            source = matches[0]
-            surface, metadata = read_front(source, size)
-            destination = args.output / f"{texture}-{size}.png"
-            relief_image(surface).save(destination, optimize=True)
-            manifest.append({
-                "key": f"{texture}-{size}", "texture": texture,
-                "widthUnits": width_units, "heightUnits": height_units,
-                "pixelWidth": surface.shape[1], "pixelHeight": surface.shape[0],
-                "source": source.relative_to(args.input).as_posix(),
-                "sourceSha256": sha256(source), "mapSha256": sha256(destination),
-                **metadata,
-            })
-            print(f"{destination}: {surface.shape[1]}×{surface.shape[0]}, {destination.stat().st_size:,} bytes", flush=True)
-    args.manifest.write_text(json.dumps(manifest, indent=2) + "\n")
+    bake_maps(args.input, args.output, args.manifest)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import {
 } from 'react'
 import {
   commitNumericDraft,
+  formatNumericDraft,
   parseNumericDraft,
   stepNumericValue,
 } from '../lib/numericInput'
@@ -35,7 +36,7 @@ export function NumericInput({
   onKeyDown,
   ...props
 }: NumericInputProps) {
-  const [draft, setDraft] = useState(String(value))
+  const [draft, setDraft] = useState(() => formatNumericDraft(value))
   const publishedValue = useRef(value)
   const focusValue = useRef(value)
 
@@ -45,7 +46,7 @@ export function NumericInput({
     if (!Object.is(value, publishedValue.current)) {
       publishedValue.current = value
       focusValue.current = value
-      setDraft(String(value))
+      setDraft(formatNumericDraft(value))
     }
   }, [value])
 
@@ -57,7 +58,7 @@ export function NumericInput({
 
   function commit() {
     const next = commitNumericDraft(draft, publishedValue.current, integer)
-    setDraft(String(next))
+    setDraft(formatNumericDraft(next))
     publish(next)
     focusValue.current = next
   }
@@ -68,6 +69,10 @@ export function NumericInput({
     (parsed === null ||
       (min !== undefined && parsed < min) ||
       (max !== undefined && parsed > max))
+  const announcedValue = Math.min(
+    max ?? Infinity,
+    Math.max(min ?? -Infinity, parsed ?? value),
+  )
 
   return (
     <input
@@ -78,11 +83,13 @@ export function NumericInput({
       role="spinbutton"
       aria-valuemin={min}
       aria-valuemax={max}
-      aria-valuenow={parsed ?? value}
+      aria-valuenow={announcedValue}
       aria-valuetext={
-        parsed === null ? draft.trim() || 'No value entered' : undefined
+        parsed === null || invalid
+          ? draft.trim() || 'No value entered'
+          : undefined
       }
-      aria-invalid={props['aria-invalid'] ?? (invalid || undefined)}
+      aria-invalid={props['aria-invalid'] || invalid || undefined}
       value={draft}
       onChange={(event) => {
         const nextDraft = event.target.value
@@ -100,8 +107,14 @@ export function NumericInput({
       }}
       onKeyDown={(event) => {
         onKeyDown?.(event)
-        if (event.defaultPrevented) return
-        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return
+        if (
+          (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey
+        ) {
           event.preventDefault()
           const base = parsed ?? publishedValue.current
           const next = stepNumericValue(
@@ -111,7 +124,7 @@ export function NumericInput({
             min,
             max,
           )
-          setDraft(String(next))
+          setDraft(formatNumericDraft(next))
           publish(next)
         } else if (event.key === 'Enter') {
           event.preventDefault()
@@ -119,7 +132,7 @@ export function NumericInput({
         } else if (event.key === 'Escape') {
           event.preventDefault()
           event.stopPropagation()
-          setDraft(String(focusValue.current))
+          setDraft(formatNumericDraft(focusValue.current))
           publish(focusValue.current)
         }
       }}

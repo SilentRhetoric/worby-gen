@@ -1,3 +1,5 @@
+export const MAX_SEED_LENGTH = 80
+
 // Each list has 32 words, allowing unbiased five-bit choices from one draw.
 const adjectives = [
   'amber',

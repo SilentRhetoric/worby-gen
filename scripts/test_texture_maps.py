@@ -5,6 +5,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -79,6 +80,33 @@ class TextureGeometryTests(unittest.TestCase):
             path.write_bytes(bytes(80) + struct.pack("<I", 1))
             with self.assertRaisesRegex(ValueError, "Unexpected binary STL size"):
                 baker.read_front(path, "1x1")
+
+    def test_late_mesh_failure_leaves_previous_maps_and_manifest_intact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input" / "DOTS"
+            source.mkdir(parents=True)
+            (source / "dots-1x1.stl").write_bytes(b"fixture")
+            (source / "dots-2x1.stl").write_bytes(b"fixture")
+            output = root / "output"
+            output.mkdir()
+            previous_map = output / "dots-1x1.png"
+            previous_map.write_bytes(b"previous map")
+            manifest = root / "manifest.json"
+            manifest.write_text("previous manifest", encoding="utf-8")
+
+            surface = np.full((2, 2), 2.7, dtype=np.float32)
+            with (
+                patch.object(baker, "TEXTURES", {"DOTS": "dots"}),
+                patch.object(baker, "SIZES", {"1x1": (1, 1), "2x1": (2, 1)}),
+                patch.object(baker, "read_front", side_effect=[(surface, {}), ValueError("Invalid mesh")]),
+                self.assertRaisesRegex(ValueError, "Invalid mesh"),
+            ):
+                baker.bake_maps(root / "input", output, manifest)
+
+            self.assertEqual(previous_map.read_bytes(), b"previous map")
+            self.assertEqual(list(output.iterdir()), [previous_map])
+            self.assertEqual(manifest.read_text(encoding="utf-8"), "previous manifest")
 
 
 if __name__ == "__main__":

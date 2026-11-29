@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { exportDesignPng, exportDesignSvg, renderDesignSvg } from './export'
 import { COLORS, TEXTURES, type Design, type TextureId } from './types'
+import { mockTextureMapDownloads } from './textureMapTestAssets'
 import { COMPONENT_INSET, componentFaceExtent } from './textureMaps'
 
 function imageDimensions(svg: string) {
@@ -115,6 +116,26 @@ describe('design image export', () => {
     expect(svg).toContain('<line x1="0" y1="2" x2="4" y2="2"/>')
   })
 
+  it.each([Number.MAX_SAFE_INTEGER, Number.NaN, '5'])(
+    'rejects invalid wall dimensions before building export markup: %j',
+    async (width) => {
+      const invalid = Object.assign({ ...design }, { width })
+      await expect(renderDesignSvg(invalid, true)).rejects.toThrow(
+        'invalid export dimensions',
+      )
+    },
+  )
+
+  it.each([{ x: '0' }, { height: '3' }, { width: 20 }, { color: 'unknown' }])(
+    'rejects invalid component fields before building export markup: %j',
+    async (fields) => {
+      const components = [Object.assign({ ...design.components[0] }, fields)]
+      await expect(
+        renderDesignSvg({ ...design, components }, false),
+      ).rejects.toThrow('invalid export geometry or color')
+    },
+  )
+
   it('exports the current component geometry and overridden colors', async () => {
     const changed = {
       ...design,
@@ -137,6 +158,7 @@ describe('design image export', () => {
   })
 
   it('exports all fifty color/texture combinations with local, reusable relief definitions', async () => {
+    mockTextureMapDownloads()
     const textured: Design = {
       width: 10,
       height: 5,

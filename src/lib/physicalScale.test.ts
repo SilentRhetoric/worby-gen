@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { inflateSync } from 'node:zlib'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import manifest from './texture-map-manifest.json'
+import {
+  mockTextureMapDownloads,
+  readTextureMap as readMap,
+} from './textureMapTestAssets'
 import { COMPONENT_GAP_MM, COMPONENT_INSET, GRID_PITCH_MM } from './textureMaps'
 import {
   getTextureOverlaySpec,
@@ -12,10 +15,6 @@ import {
 import { renderDesignSvg } from './export'
 import { transformDesign } from './transforms'
 import { COLORS, TEXTURES, type Design, type WallComponent } from './types'
-
-function readMap(key: string) {
-  return readFileSync(new URL(`../assets/textures/${key}.png`, import.meta.url))
-}
 
 /** Decode the committed PNG directly, without a browser or image dependency. */
 function pngPixels(png: Buffer, width: number, height: number) {
@@ -185,6 +184,7 @@ describe('STL-derived texture maps', () => {
 })
 
 describe('physical texture placement', () => {
+  afterEach(() => vi.unstubAllGlobals())
   it('uses the measured seventy millimeter pitch and five millimeter module gap', () => {
     expect(GRID_PITCH_MM).toBe(70)
     expect(COMPONENT_GAP_MM).toBe(5)
@@ -332,6 +332,7 @@ describe('physical texture placement', () => {
         tile.height,
         tile,
       )!
+      mockTextureMapDownloads()
       const definitions = await renderTextureDefinitions('phase', [
         { ...tile, texture: 'weave-1' },
       ])
@@ -388,6 +389,7 @@ describe('physical texture placement', () => {
   })
 
   it('embeds each texture map only once on a maximum four hundred component wall', async () => {
+    mockTextureMapDownloads()
     const design: Design = {
       width: 20,
       height: 20,

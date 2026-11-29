@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getComponentLimits } from './componentLimits'
 import { renderDesignSvg } from './export'
 import { getColorAreas } from './generator'
 import { loadState, saveState, type SavedState } from './storage'
+import { mockTextureMapDownloads } from './textureMapTestAssets'
 import {
   transformDesign,
   transformSettings,
@@ -21,6 +22,8 @@ const actions: CanvasTransform[] = [
   'rotate-clockwise',
   'rotate-counterclockwise',
 ]
+
+afterEach(() => vi.unstubAllGlobals())
 
 const design: Design = {
   width: 7,
@@ -253,6 +256,7 @@ describe('canvas transforms', () => {
   )
 
   it('exports rotated dimensions and rectangle geometry', async () => {
+    mockTextureMapDownloads()
     const clockwise = transformDesign(design, 'rotate-clockwise')
     const svg = await renderDesignSvg(clockwise, false)
     expect(svg).toContain('WORBY wall design, 4 by 7 units')

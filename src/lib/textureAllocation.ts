@@ -1,4 +1,6 @@
 import { assignTextures, sharedEdgeLength } from './adjacency'
+import { hasValidAreaRules, roundAreaRules } from './areaRules'
+import { isValidGrid } from './gridLimits'
 import {
   DEFAULT_TEXTURE_RULES,
   TEXTURES,
@@ -9,99 +11,47 @@ import {
 
 type TextureRules = Record<TextureId, ColorRule>
 type TextureBounds = Record<TextureId, [number, number]>
+const TEXTURE_IDS = TEXTURES.map(({ id }) => id)
 export interface TextureAreaSettings {
   width: number
   height: number
   textureRules?: TextureRules
 }
 
-function validGrid({ width, height }: TextureAreaSettings): boolean {
-  return [width, height].every(
-    (value) => Number.isInteger(value) && value >= 1 && value <= 20,
-  )
+export function isValidTextureRules(value: unknown): value is TextureRules {
+  return hasValidAreaRules(value, TEXTURE_IDS)
 }
 
-export function isValidTextureRules(value: unknown): value is TextureRules {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const rules = value as Partial<TextureRules>
-  return TEXTURES.every(({ id }) => {
-    const rule = rules[id]
-    return (
-      rule !== null &&
-      typeof rule === 'object' &&
-      !Array.isArray(rule) &&
-      typeof rule.min === 'number' &&
-      typeof rule.max === 'number' &&
-      Number.isFinite(rule.min) &&
-      Number.isFinite(rule.max) &&
-      rule.min >= 0 &&
-      rule.max <= 100 &&
-      rule.min <= rule.max
-    )
-  })
+function getTextureRules(settings: TextureAreaSettings): TextureRules {
+  return settings.textureRules === undefined
+    ? DEFAULT_TEXTURE_RULES
+    : settings.textureRules
 }
 
 /** Use the same whole-unit rounding and palette-order ties as color limits. */
 export function getTextureUnitBounds(
   settings: TextureAreaSettings,
 ): TextureBounds {
-  const bounds = Object.fromEntries(
-    TEXTURES.map(({ id }) => [id, [0, 0]]),
-  ) as TextureBounds
-  const rules =
-    settings.textureRules === undefined
-      ? DEFAULT_TEXTURE_RULES
-      : settings.textureRules
-  if (!validGrid(settings) || !isValidTextureRules(rules)) return bounds
-  const area = settings.width * settings.height
-  for (const { id } of TEXTURES) {
-    const round = (percentage: number) =>
-      percentage === 0
-        ? 0
-        : Math.max(1, Math.ceil((percentage * area) / 100 - 1e-9))
-    bounds[id] = [round(rules[id].min), round(rules[id].max)]
-  }
-  const reduceLargest = (bound: 0 | 1) => {
-    let total = TEXTURES.reduce((sum, { id }) => sum + bounds[id][bound], 0)
-    while (total > area) {
-      let largest: TextureId | undefined
-      for (const { id } of TEXTURES) {
-        const positiveFloor = rules[id][bound === 0 ? 'min' : 'max'] > 0 ? 1 : 0
-        const floor =
-          bound === 0 ? positiveFloor : Math.max(bounds[id][0], positiveFloor)
-        if (
-          bounds[id][bound] > floor &&
-          (largest === undefined || bounds[id][bound] > bounds[largest][bound])
-        )
-          largest = id
-      }
-      if (largest === undefined) break
-      bounds[largest][bound]--
-      if (bound === 0 && rules[largest].min === rules[largest].max)
-        bounds[largest][1]--
-      total--
-    }
-  }
-  reduceLargest(0)
-  if (TEXTURES.reduce((sum, { id }) => sum + rules[id].max, 0) <= 100 + 1e-9)
-    reduceLargest(1)
-  return bounds
+  const rules = getTextureRules(settings)
+  if (
+    !isValidGrid(settings.width, settings.height) ||
+    !isValidTextureRules(rules)
+  )
+    return roundAreaRules(TEXTURE_IDS, 0)
+  return roundAreaRules(TEXTURE_IDS, settings.width * settings.height, rules)
 }
 
 /** Call when textures are enabled; disabled finishes do not constrain a wall. */
 export function validateTextureSettings(
   settings: TextureAreaSettings,
 ): string[] {
-  const rules =
-    settings.textureRules === undefined
-      ? DEFAULT_TEXTURE_RULES
-      : settings.textureRules
+  const rules = getTextureRules(settings)
   if (!isValidTextureRules(rules))
     return [
       'Every texture needs a minimum and maximum between 0% and 100%, with minimum ≤ maximum.',
     ]
   // The generator reports invalid canvas dimensions separately.
-  if (!validGrid(settings)) return []
+  if (!isValidGrid(settings.width, settings.height)) return []
   const area = settings.width * settings.height
   const bounds = getTextureUnitBounds(settings)
   const positive = TEXTURES.filter(({ id }) => rules[id].min > 0).length
@@ -130,23 +80,21 @@ function allocateTargets(
   const remaining = Object.fromEntries(
     TEXTURES.map(({ id }) => [id, bounds[id][0]]),
   ) as Record<TextureId, number>
-  let cellsLeft =
+  const cellsLeft =
     settings.width * settings.height -
     TEXTURES.reduce((sum, { id }) => sum + remaining[id], 0)
-  while (cellsLeft > 0) {
+  for (let cell = 0; cell < cellsLeft; cell++) {
     const capacity = TEXTURES.reduce(
       (sum, { id }) => sum + bounds[id][1] - remaining[id],
       0,
     )
     let pick = random() * capacity
-    for (const { id } of TEXTURES) {
-      pick -= bounds[id][1] - remaining[id]
-      if (pick < 0) {
-        remaining[id]++
-        cellsLeft--
-        break
-      }
-    }
+    const selected = TEXTURE_IDS.find(
+      (id) => (pick -= bounds[id][1] - remaining[id]) < 0,
+    )
+    if (selected === undefined)
+      throw new Error('Unable to assign the remaining texture area.')
+    remaining[selected]++
   }
   return remaining
 }
@@ -163,14 +111,27 @@ export function assignTextureAreas(
   avoidAdjacentTextures: boolean,
 ): WallComponent[] {
   const errors = validateTextureSettings(settings)
-  if (errors.length || !validGrid(settings))
+  if (errors.length || !isValidGrid(settings.width, settings.height))
     throw new Error(
       errors.join(' ') || 'Texture allocation requires a valid grid.',
     )
-  const rules =
-    settings.textureRules === undefined
-      ? DEFAULT_TEXTURE_RULES
-      : settings.textureRules
+  const { width, height } = settings
+  if (
+    components.length > width * height ||
+    components.some(
+      (tile) =>
+        !isValidGrid(tile.width, tile.height) ||
+        !Number.isInteger(tile.x) ||
+        !Number.isInteger(tile.y) ||
+        tile.x < 0 ||
+        tile.y < 0 ||
+        tile.x + tile.width > width ||
+        tile.y + tile.height > height,
+    )
+  )
+    throw new Error('Texture allocation requires bounded component geometry.')
+
+  const rules = getTextureRules(settings)
   if (TEXTURES.every(({ id }) => rules[id].min === 0 && rules[id].max === 100))
     return assignTextures(components, random, avoidAdjacentTextures)
 
@@ -232,7 +193,9 @@ export function assignTextureAreas(
       const choices = candidates.filter(({ contacts }) => contacts === minimum)
       let pick =
         random() * choices.reduce((sum, { id }) => sum + remaining[id], 0)
-      const chosen = choices.find(({ id }) => (pick -= remaining[id]) < 0)!
+      const chosen = choices.find(({ id }) => (pick -= remaining[id]) < 0)
+      if (!chosen)
+        throw new Error('Unable to select a texture for the component.')
       const { piece, id: texture } = chosen
       const unchanged =
         piece.x === component.x &&

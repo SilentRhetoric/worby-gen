@@ -1,26 +1,37 @@
 import { generateDesign, validateSettings } from './generator'
-import { restoreTextureSetting } from './editorHistory'
-import { getComponentLimits, MAX_COMPONENT_DIMENSION } from './componentLimits'
-import { newSeed } from './seeds'
+import {
+  hasPendingChanges,
+  restoreTextureSetting,
+  type AppliedInputs,
+} from './editorHistory'
+import {
+  getComponentLimits,
+  isValidComponentLimit,
+  MAX_COMPONENT_DIMENSION,
+} from './componentLimits'
+import { isValidGridDimension } from './gridLimits'
+import { MAX_SEED_LENGTH, newSeed } from './seeds'
+import { readFiniteAreaRules } from './areaRules'
+import { isValidTextureRotation } from './textureOrientation'
 import {
   COLORS,
   TEXTURES,
   DEFAULT_SETTINGS,
   DEFAULT_TEXTURE_RULES,
   type ColorId,
-  type ColorRule,
   type Design,
   type GenerationMode,
   type GeneratorSettings,
   type WallComponent,
   type TextureId,
-  type TextureRotation,
 } from './types'
 
 export const STORAGE_KEY = 'worby-generator-v1'
+const STORAGE_VERSION = 2
 const MAX_RECORD_BYTES = 128 * 1024
-const MAX_TEXT_LENGTH = 80
-const componentId = /^[A-Za-z0-9_-]{1,80}$/
+const COMPONENT_ID = /^[A-Za-z0-9_-]{1,80}$/
+const COLOR_IDS = COLORS.map(({ id }) => id)
+const TEXTURE_IDS = TEXTURES.map(({ id }) => id)
 const defaultComponentLimits = getComponentLimits({})
 
 export interface SavedState {
@@ -30,6 +41,7 @@ export interface SavedState {
   showGrid: boolean
   dirty: boolean
   edited: boolean
+  appliedInputs?: AppliedInputs | null
 }
 
 type StorageReader = Pick<Storage, 'getItem'>
@@ -43,17 +55,8 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function isGridDimension(value: unknown): value is number {
-  return (
-    isFiniteNumber(value) &&
-    Number.isInteger(value) &&
-    value >= 1 &&
-    value <= 20
-  )
-}
-
-function isShortText(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= MAX_TEXT_LENGTH
+function isSeedText(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_SEED_LENGTH
 }
 
 function readMode(value: unknown): GenerationMode | null {
@@ -79,22 +82,10 @@ function readAdjacencySettings(
     : null
 }
 
-/** Preserve finite drafts while discarding unknown fields and unsafe values. */
-function readTextureRules(value: unknown): Record<TextureId, ColorRule> | null {
-  if (value === undefined) return structuredClone(DEFAULT_TEXTURE_RULES)
-  if (!isRecord(value)) return null
-  const rules = {} as Record<TextureId, ColorRule>
-  for (const { id } of TEXTURES) {
-    const rule = value[id]
-    if (
-      !isRecord(rule) ||
-      !isFiniteNumber(rule.min) ||
-      !isFiniteNumber(rule.max)
-    )
-      return null
-    rules[id] = { min: rule.min, max: rule.max }
-  }
-  return rules
+function readTextureRules(value: unknown) {
+  return value === undefined
+    ? structuredClone(DEFAULT_TEXTURE_RULES)
+    : readFiniteAreaRules(value, TEXTURE_IDS)
 }
 
 function readComponentLimits(value: Record<string, unknown>): {
@@ -116,7 +107,7 @@ function readComponentLimits(value: Record<string, unknown>): {
 
 /** The earlier size controls permitted whole-unit limits through twenty. */
 function capLegacyLimit(value: number): number {
-  return isGridDimension(value)
+  return isValidGridDimension(value)
     ? Math.min(value, MAX_COMPONENT_DIMENSION)
     : value
 }
@@ -152,7 +143,10 @@ function subdivideLegacyComponents(
   return resized
 }
 
-function readSettings(value: unknown): GeneratorSettings | null {
+function readSettings(
+  value: unknown,
+  migrateLegacyLimits: boolean,
+): GeneratorSettings | null {
   if (!isRecord(value)) return null
   const { width, height, seed, colorRules } = value
   const mode = readMode(value.mode)
@@ -161,11 +155,12 @@ function readSettings(value: unknown): GeneratorSettings | null {
   const adjacencySettings = readAdjacencySettings(value)
   const textureRules = readTextureRules(value.textureRules)
   const componentLimits = readComponentLimits(value)
+  const rules = readFiniteAreaRules(colorRules, COLOR_IDS)
   if (
     !isFiniteNumber(width) ||
     !isFiniteNumber(height) ||
-    !isShortText(seed) ||
-    !isRecord(colorRules) ||
+    !isSeedText(seed) ||
+    !rules ||
     !mode ||
     typeof texturesEnabled !== 'boolean' ||
     !adjacencySettings ||
@@ -174,18 +169,6 @@ function readSettings(value: unknown): GeneratorSettings | null {
   )
     return null
 
-  const rules = {} as Record<ColorId, ColorRule>
-  for (const { id } of COLORS) {
-    const rule = colorRules[id]
-    if (
-      !isRecord(rule) ||
-      !isFiniteNumber(rule.min) ||
-      !isFiniteNumber(rule.max)
-    ) {
-      return null
-    }
-    rules[id] = { min: rule.min, max: rule.max }
-  }
   // Preserve finite, unfinished edits; semantic validation belongs to Generate.
   return {
     width,
@@ -196,12 +179,19 @@ function readSettings(value: unknown): GeneratorSettings | null {
     texturesEnabled,
     textureRules,
     ...adjacencySettings,
-    maxComponentWidth: capLegacyLimit(componentLimits.maxComponentWidth),
-    maxComponentHeight: capLegacyLimit(componentLimits.maxComponentHeight),
+    maxComponentWidth: migrateLegacyLimits
+      ? capLegacyLimit(componentLimits.maxComponentWidth)
+      : componentLimits.maxComponentWidth,
+    maxComponentHeight: migrateLegacyLimits
+      ? capLegacyLimit(componentLimits.maxComponentHeight)
+      : componentLimits.maxComponentHeight,
   }
 }
 
-function readDesign(value: unknown): Design | null {
+function readDesign(
+  value: unknown,
+  migrateLegacyLimits: boolean,
+): Design | null {
   if (!isRecord(value)) return null
   const { width, height, seed } = value
   const mode = readMode(value.mode)
@@ -210,17 +200,20 @@ function readDesign(value: unknown): Design | null {
   const adjacencySettings = readAdjacencySettings(value)
   const textureRules = readTextureRules(value.textureRules)
   const componentLimits = readComponentLimits(value)
+  const isAppliedLimit = migrateLegacyLimits
+    ? isValidGridDimension
+    : isValidComponentLimit
   if (
-    !isGridDimension(width) ||
-    !isGridDimension(height) ||
-    !isShortText(seed) ||
+    !isValidGridDimension(width) ||
+    !isValidGridDimension(height) ||
+    !isSeedText(seed) ||
     !mode ||
     typeof texturesEnabled !== 'boolean' ||
     !adjacencySettings ||
     !textureRules ||
     !componentLimits ||
-    !isGridDimension(componentLimits.maxComponentWidth) ||
-    !isGridDimension(componentLimits.maxComponentHeight) ||
+    !isAppliedLimit(componentLimits.maxComponentWidth) ||
+    !isAppliedLimit(componentLimits.maxComponentHeight) ||
     !Array.isArray(value.components) ||
     value.components.length > width * height
   )
@@ -244,14 +237,14 @@ function readDesign(value: unknown): Design | null {
     const { textureRotation, textureMirrored } = component
     if (
       typeof id !== 'string' ||
-      !componentId.test(id) ||
+      !COMPONENT_ID.test(id) ||
       ids.has(id) ||
       !isFiniteNumber(x) ||
       !Number.isInteger(x) ||
       !isFiniteNumber(y) ||
       !Number.isInteger(y) ||
-      !isGridDimension(panelWidth) ||
-      !isGridDimension(panelHeight) ||
+      !isValidGridDimension(panelWidth) ||
+      !isValidGridDimension(panelHeight) ||
       panelWidth > componentLimits.maxComponentWidth ||
       panelHeight > componentLimits.maxComponentHeight ||
       x < 0 ||
@@ -262,8 +255,7 @@ function readDesign(value: unknown): Design | null {
       !TEXTURES.some(({ id: textureId }) => textureId === texture) ||
       (!texturesEnabled && texture !== 'smooth') ||
       (textureRotation !== undefined &&
-        (typeof textureRotation !== 'number' ||
-          ![0, 90, 180, 270].includes(textureRotation))) ||
+        !isValidTextureRotation(textureRotation)) ||
       (textureMirrored !== undefined && typeof textureMirrored !== 'boolean')
     )
       return null
@@ -284,15 +276,19 @@ function readDesign(value: unknown): Design | null {
       height: panelHeight,
       color: color as ColorId,
       texture: texture as TextureId,
-      ...(textureRotation === undefined
-        ? {}
-        : { textureRotation: textureRotation as TextureRotation }),
+      ...(textureRotation === undefined ? {} : { textureRotation }),
       ...(textureMirrored === undefined ? {} : { textureMirrored }),
     })
   }
   if (occupied.size !== width * height) return null
-  const maxComponentWidth = capLegacyLimit(componentLimits.maxComponentWidth)
-  const maxComponentHeight = capLegacyLimit(componentLimits.maxComponentHeight)
+  const maxComponentWidth = Math.min(
+    componentLimits.maxComponentWidth,
+    MAX_COMPONENT_DIMENSION,
+  )
+  const maxComponentHeight = Math.min(
+    componentLimits.maxComponentHeight,
+    MAX_COMPONENT_DIMENSION,
+  )
   return {
     width,
     height,
@@ -303,44 +299,83 @@ function readDesign(value: unknown): Design | null {
     texturesEnabled,
     textureRules,
     ...adjacencySettings,
-    components: subdivideLegacyComponents(
-      components,
-      maxComponentWidth,
-      maxComponentHeight,
-    ),
+    components: migrateLegacyLimits
+      ? subdivideLegacyComponents(
+          components,
+          maxComponentWidth,
+          maxComponentHeight,
+        )
+      : components,
   }
+}
+
+function readAppliedInputs(
+  value: unknown,
+  design: Design,
+): AppliedInputs | null {
+  if (!isRecord(value) || !isSeedText(value.seedInput)) return null
+  const settings = readSettings(value.settings, false)
+  if (
+    !settings ||
+    settings.seed !== design.seed ||
+    settings.width !== design.width ||
+    settings.height !== design.height ||
+    validateSettings(settings).length > 0
+  )
+    return null
+  return { settings, seedInput: value.seedInput }
+}
+
+function legacyInputsAreDirty(
+  settings: GeneratorSettings,
+  design: Design,
+): boolean {
+  const settingTextures = settings.textureRules ?? DEFAULT_TEXTURE_RULES
+  const designTextures = design.textureRules ?? DEFAULT_TEXTURE_RULES
+  return (
+    settings.width !== design.width ||
+    settings.height !== design.height ||
+    settings.mode !== design.mode ||
+    settings.texturesEnabled !== design.texturesEnabled ||
+    settings.avoidAdjacentColors !== design.avoidAdjacentColors ||
+    settings.avoidAdjacentTextures !== design.avoidAdjacentTextures ||
+    TEXTURES.some(
+      ({ id }) =>
+        settingTextures[id].min !== designTextures[id].min ||
+        settingTextures[id].max !== designTextures[id].max,
+    ) ||
+    settings.maxComponentWidth !== design.maxComponentWidth ||
+    settings.maxComponentHeight !== design.maxComponentHeight ||
+    validateSettings(settings).length > 0
+  )
 }
 
 function readState(value: unknown): SavedState | null {
   if (!isRecord(value)) return null
-  const design = readDesign(value.design)
-  const settings = readSettings(value.settings)
+  const migrateLegacyLimits = value.version === undefined
+  if (!migrateLegacyLimits && value.version !== STORAGE_VERSION) return null
+  const design = readDesign(value.design, migrateLegacyLimits)
+  const settings = readSettings(value.settings, migrateLegacyLimits)
   const seedInput = value.seedInput ?? ''
-  if (!design || !settings || !isShortText(seedInput)) return null
-  const settingTextures = settings.textureRules ?? DEFAULT_TEXTURE_RULES
-  const designTextures = design.textureRules ?? DEFAULT_TEXTURE_RULES
+  if (!design || !settings || !isSeedText(seedInput)) return null
+  const restoredSettings = migrateLegacyLimits
+    ? restoreTextureSetting(settings, design)
+    : settings
+  const appliedInputs =
+    migrateLegacyLimits || value.appliedInputs === undefined
+      ? undefined
+      : readAppliedInputs(value.appliedInputs, design)
   return {
     design,
-    settings: restoreTextureSetting(settings, design),
+    settings: restoredSettings,
     seedInput,
     showGrid: value.showGrid !== false,
     dirty:
-      value.dirty === true ||
-      settings.width !== design.width ||
-      settings.height !== design.height ||
-      settings.mode !== design.mode ||
-      settings.texturesEnabled !== design.texturesEnabled ||
-      settings.avoidAdjacentColors !== design.avoidAdjacentColors ||
-      settings.avoidAdjacentTextures !== design.avoidAdjacentTextures ||
-      TEXTURES.some(
-        ({ id }) =>
-          settingTextures[id].min !== designTextures[id].min ||
-          settingTextures[id].max !== designTextures[id].max,
-      ) ||
-      settings.maxComponentWidth !== design.maxComponentWidth ||
-      settings.maxComponentHeight !== design.maxComponentHeight ||
-      validateSettings(settings).length > 0,
+      appliedInputs === undefined
+        ? value.dirty === true || legacyInputsAreDirty(settings, design)
+        : hasPendingChanges(appliedInputs, restoredSettings, seedInput),
     edited: value.edited === true,
+    ...(appliedInputs === undefined ? {} : { appliedInputs }),
   }
 }
 
@@ -382,9 +417,9 @@ export function loadState(storage?: StorageReader): SavedState {
 
 export function saveState(state: SavedState, storage?: StorageWriter): void {
   try {
-    const safeState = readState(state)
+    const safeState = readState({ ...state, version: STORAGE_VERSION })
     if (!safeState) return
-    const record = JSON.stringify(safeState)
+    const record = JSON.stringify({ ...safeState, version: STORAGE_VERSION })
     if (isWithinSizeLimit(record))
       (storage ?? localStorage).setItem(STORAGE_KEY, record)
   } catch {

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WallPreview } from '../components/WallPreview'
+import { mockTextureMapDownloads } from './textureMapTestAssets'
 import { COLORS, TEXTURES, type Design, type TextureId } from './types'
 import {
   getComponentTexture,
@@ -13,7 +14,10 @@ const allTextures = TEXTURES.map(({ id }) => id)
 const allUses = allTextures.map((texture) => ({ texture, width: 1, height: 1 }))
 
 describe('texture rendering', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
   it('uses the same STL-derived map identities in the canvas and exported images', async () => {
+    mockTextureMapDownloads()
     const preview = renderToStaticMarkup(
       <svg>
         <defs>
@@ -42,6 +46,7 @@ describe('texture rendering', () => {
   })
 
   it('omits smooth patterns and deduplicates source images and repeated size definitions', async () => {
+    mockTextureMapDownloads()
     expect(
       await renderTextureDefinitions('test', [
         { texture: 'smooth', width: 1, height: 1 },
