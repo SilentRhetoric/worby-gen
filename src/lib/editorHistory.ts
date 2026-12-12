@@ -6,6 +6,7 @@ import {
   type GeneratorSettings,
 } from './types'
 import { getComponentLimits } from './componentLimits'
+import { sameKit } from './kit'
 
 export interface AppliedInputs {
   settings: GeneratorSettings
@@ -23,16 +24,32 @@ export interface HistoryEntry {
   settingsAfter?: GeneratorSettings
 }
 
-function sameRules(a: GeneratorSettings, b: GeneratorSettings): boolean {
-  const aLimits = getComponentLimits(a)
-  const bLimits = getComponentLimits(b)
+function sameRules(
+  a: GeneratorSettings,
+  b: GeneratorSettings,
+  includeInactiveRules = false,
+): boolean {
+  if ((includeInactiveRules || a.mode === 'kit') && !sameKit(a.kit, b.kit))
+    return false
+  if (includeInactiveRules || a.mode !== 'kit') {
+    const aLimits = getComponentLimits(a)
+    const bLimits = getComponentLimits(b)
+    if (
+      aLimits.maxWidth !== bLimits.maxWidth ||
+      aLimits.maxHeight !== bLimits.maxHeight ||
+      COLORS.some(
+        ({ id }) =>
+          a.colorRules[id].min !== b.colorRules[id].min ||
+          a.colorRules[id].max !== b.colorRules[id].max,
+      )
+    )
+      return false
+  }
   const aTextures = a.textureRules ?? DEFAULT_TEXTURE_RULES
   const bTextures = b.textureRules ?? DEFAULT_TEXTURE_RULES
   return (
     a.width === b.width &&
     a.height === b.height &&
-    aLimits.maxWidth === bLimits.maxWidth &&
-    aLimits.maxHeight === bLimits.maxHeight &&
     (a.mode ?? 'balanced') === (b.mode ?? 'balanced') &&
     (a.texturesEnabled ?? false) === (b.texturesEnabled ?? false) &&
     (a.avoidAdjacentColors ?? true) === (b.avoidAdjacentColors ?? true) &&
@@ -41,11 +58,6 @@ function sameRules(a: GeneratorSettings, b: GeneratorSettings): boolean {
       ({ id }) =>
         aTextures[id].min === bTextures[id].min &&
         aTextures[id].max === bTextures[id].max,
-    ) &&
-    COLORS.every(
-      ({ id }) =>
-        a.colorRules[id].min === b.colorRules[id].min &&
-        a.colorRules[id].max === b.colorRules[id].max,
     )
   )
 }
@@ -105,7 +117,8 @@ export function restoreHistoryEntry(
   const appliedInputs = getAppliedInputs(entry)
   const restoredSettings = restoreTextureSetting(
     entry.settingsAfter &&
-      sameRules(entry.settingsAfter, settings) &&
+      // Preserve later drafts even if the user has switched back to another mode.
+      sameRules(entry.settingsAfter, settings, true) &&
       entry.settingsAfter.seed === settings.seed
       ? entry.settings
       : settings,

@@ -7,15 +7,15 @@ const SHORT_HELP = '(max-height: 760px)'
 const steps = [
   {
     title: 'Choose a mode',
-    text: 'Balanced spreads colors across the wall. Mondrian uses asymmetric rectangular fields, long horizontal and vertical divisions, and concentrated primary-color accents. Both use your color-area rules and printable component sizes.',
+    text: 'Balanced spreads colors across varied rectangles. Mondrian uses asymmetric fields, black divisions and primary-color accents. Kit uses the exact tile counts you enter for each size and color.',
   },
   {
     title: 'Make room',
-    text: `Set a wall from 1 × 1 to ${MAX_GRID_DIMENSION} × ${MAX_GRID_DIMENSION} grid units.`,
+    text: `Set a wall from 1 × 1 to ${MAX_GRID_DIMENSION} × ${MAX_GRID_DIMENSION} grid units. In Kit, select each color to enter its tile counts. The combined area must match the canvas. Generate checks whether the pieces fit together, rotating them as needed.`,
   },
   {
     title: 'Find your balance',
-    text: 'Expand Color area limits to choose the minimum and maximum area for each color. Percentages round up to whole grid units, then the largest counts are reduced to fit the canvas. Positive minimums keep at least one unit, and 0% stays zero. Use Avoid matching color neighbors to prefer different colors across shared edges, or turn it off for random placement within your rules.',
+    text: 'In Balanced and Mondrian, expand Color area limits to choose the minimum and maximum area for each color. Percentages round up to whole grid units, then the largest counts are reduced to fit the canvas. Positive minimums keep at least one unit, and 0% stays zero. Use Avoid matching color neighbors to prefer different colors across shared edges, or turn it off for random placement within your rules.',
   },
   {
     title: 'Make it yours',
@@ -23,7 +23,7 @@ const steps = [
   },
   {
     title: 'Choose component sizes',
-    text: `Set component width and height limits from 1 to ${MAX_COMPONENT_DIMENSION} grid units (default 4 × 4). Enable textures and expand Texture area limits to set each finish’s min/max share. Avoid matching texture neighbors prefers different bordering finishes. Turning it off uses random placement within your limits. Generate applies both preferences and area limits, splitting tiles if needed. Turn textures off to make every component smooth immediately. Undo restores them.`,
+    text: `Balanced and Mondrian use width and height limits of 1 to ${MAX_COMPONENT_DIMENSION} units (default 4 × 4) and can split tiles to meet texture limits. Kit keeps every tile whole and warns if texture areas fall outside your limits. Enable textures to set finish limits and neighbor preferences. Turning textures off makes all tiles smooth. Undo restores them.`,
   },
   {
     title: 'Save and reproduce your design',

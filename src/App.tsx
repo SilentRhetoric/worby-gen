@@ -24,6 +24,7 @@ import {
 import { WallPreview } from './components/WallPreview'
 import { AreaLimits } from './components/AreaLimits'
 import { DimensionStepper } from './components/DimensionStepper'
+import { KitSettings } from './components/KitSettings'
 import { HelpDialog } from './components/HelpDialog'
 import { ExportMenu } from './components/ExportMenu'
 import { TransformControls } from './components/TransformControls'
@@ -46,6 +47,7 @@ import { exportDesignPng, exportDesignSvg } from './lib/export'
 import { loadState, saveState } from './lib/storage'
 import { MAX_SEED_LENGTH, newSeed } from './lib/seeds'
 import { MAX_GRID_DIMENSION } from './lib/gridLimits'
+import { EMPTY_COLOR_KIT, kitMatches } from './lib/kit'
 import { TextureSwatch } from './lib/textures'
 import {
   getComponentLimits,
@@ -80,6 +82,11 @@ const MODES: { id: GenerationMode; label: string; description: string }[] = [
     label: 'Mondrian',
     description:
       'Asymmetric fields, strong black divisions, and focused color accents.',
+  },
+  {
+    id: 'kit',
+    label: 'Kit',
+    description: 'Use exact tile counts for each size and color.',
   },
 ]
 
@@ -118,10 +125,13 @@ export default function App() {
   const settingsRevision = useRef(0)
   const areas = getColorAreas(design)
   const totalArea = design.width * design.height
+  const componentCount = `${design.components.length} ${design.components.length === 1 ? 'component' : 'components'}`
   const selected = design.components.find((c) => c.id === selectedId)
   const componentLimits = getComponentLimits(settings)
+  const kitMode = settings.mode === 'kit'
+  const kit = settings.kit ?? EMPTY_COLOR_KIT
   const validGrid = isValidGrid(settings.width, settings.height)
-  const validColorRules = isValidColorRules(settings.colorRules)
+  const validColorRules = !kitMode && isValidColorRules(settings.colorRules)
   const cellBounds =
     validGrid && validColorRules ? getColorUnitBounds(settings) : null
   const designBounds = validColorRules
@@ -131,12 +141,13 @@ export default function App() {
         height: design.height,
       })
     : null
-  const currentRulesMet =
-    designBounds &&
-    COLORS.every((c) => {
-      const [minimum, maximum] = designBounds[c.id]
-      return areas[c.id] >= minimum && areas[c.id] <= maximum
-    })
+  const currentRulesMet = kitMode
+    ? !dirty && kitMatches(kit, design.components)
+    : designBounds &&
+      COLORS.every((c) => {
+        const [minimum, maximum] = designBounds[c.id]
+        return areas[c.id] >= minimum && areas[c.id] <= maximum
+      })
 
   useEffect(() => {
     saveState({
@@ -241,6 +252,7 @@ export default function App() {
     settingsRevision.current++
     setSettings((current) => ({ ...current, ...update }))
     setErrors([])
+    setWarnings([])
   }
 
   function generate() {
@@ -460,7 +472,11 @@ export default function App() {
                 aria-label="Reset all generation rules"
                 disabled={isGenerating}
                 onClick={() => {
-                  updateSettings(structuredClone(DEFAULT_SETTINGS))
+                  updateSettings({
+                    ...structuredClone(DEFAULT_SETTINGS),
+                    kit: undefined,
+                  })
+                  setRulesView('canvas')
                   setSeedInput('')
                 }}
               >
@@ -489,7 +505,9 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  aria-label="Tiles: component sizes"
+                  aria-label={
+                    kitMode ? 'Tiles: kit counts' : 'Tiles: component sizes'
+                  }
                   aria-pressed={rulesView === 'components'}
                   aria-controls="component-settings"
                   onClick={() => setRulesView('components')}
@@ -531,7 +549,13 @@ export default function App() {
                     type="button"
                     aria-pressed={(settings.mode ?? 'balanced') === mode.id}
                     title={mode.description}
-                    onClick={() => updateSettings({ mode: mode.id })}
+                    onClick={() =>
+                      updateSettings({
+                        mode: mode.id,
+                        ...(mode.id === 'kit' &&
+                          !settings.kit && { kit: EMPTY_COLOR_KIT }),
+                      })
+                    }
                   >
                     {mode.label}
                   </button>
@@ -574,44 +598,61 @@ export default function App() {
                     : `Use whole dimensions from 1 to ${MAX_GRID_DIMENSION}`}
                 </span>
               </div>
+              {kitMode && (
+                <p className="section-footnote kit-category-hint">
+                  Set tile counts for each color under Tiles.
+                </p>
+              )}
             </section>
 
-            <section
-              id="component-settings"
-              className="control-section component-size-section"
-              aria-labelledby="component-settings-heading"
-            >
-              <div className="section-heading">
-                <h3 id="component-settings-heading">Component size</h3>
-                <span className="section-meta">Maximum</span>
-              </div>
-              <div className="dimensions">
-                <DimensionStepper
-                  id="component-max-width"
-                  label="Max width"
-                  max={MAX_COMPONENT_DIMENSION}
-                  value={componentLimits.maxWidth}
-                  onChange={(maxComponentWidth) =>
-                    updateSettings({ maxComponentWidth })
-                  }
-                />
-                <span className="dimension-times" aria-hidden="true">
-                  ×
-                </span>
-                <DimensionStepper
-                  id="component-max-height"
-                  label="Max height"
-                  max={MAX_COMPONENT_DIMENSION}
-                  value={componentLimits.maxHeight}
-                  onChange={(maxComponentHeight) =>
-                    updateSettings({ maxComponentHeight })
-                  }
-                />
-              </div>
-              <p className="section-footnote">
-                1–{MAX_COMPONENT_DIMENSION} grid units per component axis
-              </p>
-            </section>
+            {kitMode ? (
+              <KitSettings
+                width={settings.width}
+                height={settings.height}
+                kit={kit}
+                status={
+                  dirty ? 'pending' : currentRulesMet ? 'matched' : 'recolored'
+                }
+                onChange={(kit) => updateSettings({ kit })}
+              />
+            ) : (
+              <section
+                id="component-settings"
+                className="control-section component-size-section"
+                aria-labelledby="component-settings-heading"
+              >
+                <div className="section-heading">
+                  <h3 id="component-settings-heading">Component size</h3>
+                  <span className="section-meta">Maximum</span>
+                </div>
+                <div className="dimensions">
+                  <DimensionStepper
+                    id="component-max-width"
+                    label="Max width"
+                    max={MAX_COMPONENT_DIMENSION}
+                    value={componentLimits.maxWidth}
+                    onChange={(maxComponentWidth) =>
+                      updateSettings({ maxComponentWidth })
+                    }
+                  />
+                  <span className="dimension-times" aria-hidden="true">
+                    ×
+                  </span>
+                  <DimensionStepper
+                    id="component-max-height"
+                    label="Max height"
+                    max={MAX_COMPONENT_DIMENSION}
+                    value={componentLimits.maxHeight}
+                    onChange={(maxComponentHeight) =>
+                      updateSettings({ maxComponentHeight })
+                    }
+                  />
+                </div>
+                <p className="section-footnote">
+                  1–{MAX_COMPONENT_DIMENSION} grid units per component axis
+                </p>
+              </section>
+            )}
 
             <section
               id="color-settings"
@@ -629,17 +670,23 @@ export default function App() {
                   updateSettings({ avoidAdjacentColors })
                 }
               />
-              <AreaLimits
-                kind="color"
-                options={COLORS}
-                rules={settings.colorRules}
-                unitBounds={cellBounds}
-                totalUnits={settings.width * settings.height}
-                onChange={(colorRules) => updateSettings({ colorRules })}
-              >
-                Round up, then reduce the largest counts to fit the canvas. 0%
-                stays 0.
-              </AreaLimits>
+              {kitMode ? (
+                <p className="section-footnote">
+                  The tile kit sets each color’s share.
+                </p>
+              ) : (
+                <AreaLimits
+                  kind="color"
+                  options={COLORS}
+                  rules={settings.colorRules}
+                  unitBounds={cellBounds}
+                  totalUnits={settings.width * settings.height}
+                  onChange={(colorRules) => updateSettings({ colorRules })}
+                >
+                  Round up, then reduce the largest counts to fit the canvas. 0%
+                  stays 0.
+                </AreaLimits>
+              )}
             </section>
 
             <TextureSettings
@@ -681,7 +728,8 @@ export default function App() {
                     {design.width} × {design.height}
                   </h2>
                   <span className="applied-mode">
-                    {design.mode === 'mondrian' ? 'Mondrian' : 'Balanced'}
+                    {MODES.find(({ id }) => id === design.mode)?.label ??
+                      'Balanced'}
                   </span>
                   <span className="design-tag">
                     {dirty ? 'Rules updated' : edited ? 'Edited' : ''}
@@ -923,11 +971,16 @@ export default function App() {
                   ) : !currentRulesMet ? (
                     <>
                       <span className="pending-dot" />{' '}
-                      {edited ? 'Manually adjusted' : 'Outside color rules'}
+                      {kitMode
+                        ? 'Kit colors changed'
+                        : edited
+                          ? 'Manually adjusted'
+                          : 'Outside color rules'}
                     </>
                   ) : (
                     <>
-                      <Check size={12} /> Color rules satisfied
+                      <Check size={12} />{' '}
+                      {kitMode ? 'Kit matched' : 'Color rules satisfied'}
                     </>
                   )}
                 </span>
@@ -968,10 +1021,11 @@ export default function App() {
               <div>
                 <span>
                   <Layers3 size={13} />
-                  {design.components.length} components
+                  {componentCount}
                 </span>
                 <span className="filled-count">
-                  {totalArea} units filled <Check size={12} />
+                  {totalArea} {totalArea === 1 ? 'unit' : 'units'} filled{' '}
+                  <Check size={12} />
                 </span>
               </div>
               <button
@@ -996,7 +1050,7 @@ export default function App() {
       <div className="sr-only" aria-live="polite">
         {isGenerating
           ? 'Generating composition'
-          : `${design.width} by ${design.height} wall, ${design.components.length} components.`}
+          : `${design.width} by ${design.height} wall, ${componentCount}.`}
       </div>
     </>
   )

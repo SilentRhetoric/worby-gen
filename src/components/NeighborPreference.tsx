@@ -28,9 +28,7 @@ export function NeighborPreference({
       <p id={`${id}-hint`} className="section-footnote">
         {checked
           ? 'Prefer different neighbors where possible.'
-          : kind === 'color'
-            ? 'Random placement within your color limits.'
-            : 'Random placement within your texture limits.'}
+          : `Allow matching ${kind} neighbors.`}
       </p>
     </div>
   )

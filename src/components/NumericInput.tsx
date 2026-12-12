@@ -18,6 +18,7 @@ export interface NumericInputProps extends Omit<
   value: number
   onValueChange: (value: number) => void
   integer?: boolean
+  emptyValue?: number
   min?: number
   max?: number
   step?: number
@@ -28,6 +29,7 @@ export function NumericInput({
   value,
   onValueChange,
   integer = false,
+  emptyValue,
   min,
   max,
   step = 1,
@@ -94,7 +96,10 @@ export function NumericInput({
       onChange={(event) => {
         const nextDraft = event.target.value
         setDraft(nextDraft)
-        const next = parseNumericDraft(nextDraft, integer)
+        const next =
+          nextDraft.trim() === '' && emptyValue !== undefined
+            ? emptyValue
+            : parseNumericDraft(nextDraft, integer)
         if (next !== null) publish(next)
       }}
       onFocus={(event) => {

@@ -1,3 +1,5 @@
+import type { ColorKit } from './kit'
+
 export const COLORS = [
   { id: 'white', name: 'White', hex: '#ffffff' },
   { id: 'black', name: 'Black', hex: '#272725' },
@@ -24,7 +26,7 @@ export const TEXTURES = [
 
 export type TextureId = (typeof TEXTURES)[number]['id']
 export type TextureRotation = 0 | 90 | 180 | 270
-export type GenerationMode = 'balanced' | 'mondrian'
+export type GenerationMode = 'balanced' | 'mondrian' | 'kit'
 export interface ColorRule {
   min: number
   max: number
@@ -36,6 +38,7 @@ export const DEFAULT_TEXTURE_RULES = Object.fromEntries(
 
 export interface GeneratorSettings {
   mode?: GenerationMode
+  kit?: ColorKit
   texturesEnabled?: boolean
   avoidAdjacentColors?: boolean
   avoidAdjacentTextures?: boolean
