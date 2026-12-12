@@ -5,6 +5,7 @@ import {
   DEFAULT_TEXTURE_RULES,
   TEXTURES,
   type ColorRule,
+  type GenerationMode,
   type TextureId,
   type WallComponent,
 } from './types'
@@ -13,6 +14,7 @@ type TextureRules = Record<TextureId, ColorRule>
 type TextureBounds = Record<TextureId, [number, number]>
 const TEXTURE_IDS = TEXTURES.map(({ id }) => id)
 export interface TextureAreaSettings {
+  mode?: GenerationMode
   width: number
   height: number
   textureRules?: TextureRules
@@ -57,6 +59,7 @@ export function validateTextureSettings(
   const positive = TEXTURES.filter(({ id }) => rules[id].min > 0).length
   const minimum = TEXTURES.reduce((sum, { id }) => sum + bounds[id][0], 0)
   const maximum = TEXTURES.reduce((sum, { id }) => sum + bounds[id][1], 0)
+  if (settings.mode === 'kit' && maximum >= area) return []
   if (positive > area)
     return [
       `The ${positive} textures with positive minimums need at least ${positive} units, but the grid has ${area} units. Set a texture minimum to 0% or increase the grid.`,

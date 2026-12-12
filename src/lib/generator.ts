@@ -9,6 +9,7 @@ import { MAX_SEED_LENGTH } from './seeds'
 import { improveComposition } from './composition'
 import {
   assignTextureAreas,
+  getTextureUnitBounds,
   validateTextureSettings,
 } from './textureAllocation'
 import {
@@ -17,6 +18,10 @@ import {
   MAX_COMPONENT_DIMENSION,
 } from './componentLimits'
 import { generateMondrianComponents } from './mondrian'
+import { kitArea, kitTotals, MAX_KIT_DIMENSION, validateKit } from './kit'
+import { packKit } from './kitPacking'
+import { assignKitAreas } from './kitAllocation'
+import { assignKitColors } from './kitColors'
 import {
   COLORS,
   DEFAULT_TEXTURE_RULES,
@@ -57,11 +62,19 @@ export function getColorAreas(design: Design): Record<ColorId, number> {
 export function getColorUnitBounds(
   settings: GeneratorSettings,
 ): Record<ColorId, [number, number]> {
-  if (
-    !settings ||
-    !isValidGrid(settings.width, settings.height) ||
-    !isValidColorRules(settings.colorRules)
-  )
+  if (!settings || !isValidGrid(settings.width, settings.height))
+    return roundAreaRules(COLOR_IDS, 0)
+  if (settings.mode === 'kit') {
+    const bounds = roundAreaRules(COLOR_IDS, 0)
+    const { width, height, kit } = settings
+    if (!kit || validateKit(width, height, kit)) return bounds
+    for (const id of COLOR_IDS) {
+      const units = kitArea(kit[id])
+      bounds[id] = [units, units]
+    }
+    return bounds
+  }
+  if (!isValidColorRules(settings.colorRules))
     return roundAreaRules(COLOR_IDS, 0)
   return roundAreaRules(
     COLOR_IDS,
@@ -86,9 +99,10 @@ export function validateSettings(settings: GeneratorSettings): string[] {
   if (
     settings.mode !== undefined &&
     settings.mode !== 'balanced' &&
-    settings.mode !== 'mondrian'
+    settings.mode !== 'mondrian' &&
+    settings.mode !== 'kit'
   )
-    errors.push('Choose Balanced or Mondrian generation mode.')
+    errors.push('Choose Balanced, Mondrian or Kit generation mode.')
   if (
     settings.texturesEnabled !== undefined &&
     typeof settings.texturesEnabled !== 'boolean'
@@ -118,6 +132,11 @@ export function validateSettings(settings: GeneratorSettings): string[] {
     errors.push(
       `Grid width and height must be whole numbers between 1 and ${MAX_GRID_DIMENSION}.`,
     )
+  }
+  if (settings.mode === 'kit') {
+    const error = validateKit(settings.width, settings.height, settings.kit)
+    if (error) errors.push(error)
+    return errors
   }
   const { maxWidth, maxHeight } = getComponentLimits(settings)
   if (!isValidComponentLimit(maxWidth) || !isValidComponentLimit(maxHeight)) {
@@ -315,18 +334,18 @@ function packComponents(
   return components
 }
 
-/** Allocate one color budget, then compose it with the selected seeded planner. */
-export function generateDesign(settings: GeneratorSettings): GenerationResult {
-  const errors = validateSettings(settings)
-  if (errors.length) return { error: errors.join(' '), warnings: [] }
-
-  const random = randomFromSeed(settings.seed)
+/** Balanced and Mondrian can cut tiles to spend a preallocated color budget. */
+function composeByColor(
+  settings: GeneratorSettings,
+  random: () => number,
+): WallComponent[] {
   const targets = allocateCells(settings, random)
   const { width, height } = settings
+  if (settings.mode === 'mondrian')
+    return generateMondrianComponents(width, height, targets, random, settings)
+
   const { maxWidth, maxHeight } = getComponentLimits(settings)
-  const mode = settings.mode ?? 'balanced'
   const avoidAdjacentColors = settings.avoidAdjacentColors ?? true
-  const avoidAdjacentTextures = settings.avoidAdjacentTextures ?? false
   const activeColors = COLOR_IDS.filter((color) => targets[color] > 0).length
   const attempts =
     !avoidAdjacentColors || activeColors <= 1
@@ -336,38 +355,98 @@ export function generateDesign(settings: GeneratorSettings): GenerationResult {
         : 14
   let best: WallComponent[] = []
   let bestScore = Infinity
-  if (mode === 'mondrian') {
-    best = generateMondrianComponents(width, height, targets, random, settings)
-  } else {
-    for (let attempt = 0; attempt < attempts; attempt++) {
-      const components = packComponents(
-        width,
-        height,
-        targets,
-        random,
-        maxWidth,
-        maxHeight,
-        avoidAdjacentColors,
-      )
-      const score =
-        !avoidAdjacentColors || activeColors <= 1
-          ? 0
-          : improveComposition(width, height, components, random)
-      if (score < bestScore) {
-        best = components
-        bestScore = score
-      }
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const components = packComponents(
+      width,
+      height,
+      targets,
+      random,
+      maxWidth,
+      maxHeight,
+      avoidAdjacentColors,
+    )
+    const score =
+      !avoidAdjacentColors || activeColors <= 1
+        ? 0
+        : improveComposition(width, height, components, random)
+    if (score < bestScore) {
+      best = components
+      bestScore = score
     }
   }
-  const flipX = random() < 0.5
-  const flipY = random() < 0.5
+  return best
+}
+
+export function generateDesign(settings: GeneratorSettings): GenerationResult {
+  const errors = validateSettings(settings)
+  if (errors.length) return { error: errors.join(' '), warnings: [] }
+
+  const {
+    width,
+    height,
+    mode = 'balanced',
+    texturesEnabled = false,
+    avoidAdjacentColors = true,
+    avoidAdjacentTextures = false,
+  } = settings
+  const { maxWidth, maxHeight } =
+    mode === 'kit'
+      ? { maxWidth: MAX_KIT_DIMENSION, maxHeight: MAX_KIT_DIMENSION }
+      : getComponentLimits(settings)
+  const random = randomFromSeed(settings.seed)
   // Keep the texture stream separate so adding surfaces never changes the
   // composition, color quotas, or legacy seed output.
   const textureRandom = randomFromSeed(`textures:${settings.seed}`)
-  const texturesEnabled = settings.texturesEnabled ?? false
-  const components = texturesEnabled
-    ? assignTextureAreas(best, settings, textureRandom, avoidAdjacentTextures)
-    : best.map((component) => ({ ...component, texture: 'smooth' as const }))
+  const warnings: string[] = []
+  let components: WallComponent[]
+  if (mode === 'kit') {
+    const kit = settings.kit!
+    const tiles = packKit(width, height, kitTotals(kit), random)
+    if (tiles === 'impossible')
+      return {
+        error:
+          'The kit covers the right area, but the tiles cannot fit together on this canvas. Change the counts or canvas dimensions.',
+        warnings,
+      }
+    if (tiles === 'limit')
+      return {
+        error:
+          'The search reached its limit without finding a layout for this kit. Try another seed or change the tile counts.',
+        warnings,
+      }
+    const colors = assignKitColors(tiles, kit, random, avoidAdjacentColors)
+    const textures = texturesEnabled
+      ? assignKitAreas(
+          tiles,
+          TEXTURE_IDS,
+          getTextureUnitBounds(settings),
+          textureRandom,
+          avoidAdjacentTextures,
+        )
+      : undefined
+    components = tiles.map((tile, index) => ({
+      ...tile,
+      id: `component-${index + 1}`,
+      color: colors[index],
+      texture: textures?.values[index] ?? 'smooth',
+    }))
+    if (textures?.met === false)
+      warnings.push(
+        'All kit tiles were used. Some texture areas fall outside your limits because tiles stay whole.',
+      )
+  } else {
+    const layout = composeByColor(settings, random)
+    components = texturesEnabled
+      ? assignTextureAreas(
+          layout,
+          settings,
+          textureRandom,
+          avoidAdjacentTextures,
+        )
+      : layout.map((component) => ({ ...component, texture: 'smooth' }))
+  }
+  const flipX = random() < 0.5
+  const flipY = random() < 0.5
   return {
     design: {
       mode,
@@ -388,6 +467,6 @@ export function generateDesign(settings: GeneratorSettings): GenerationResult {
       })),
       seed: settings.seed,
     },
-    warnings: [],
+    warnings,
   }
 }

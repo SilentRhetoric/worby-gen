@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAppliedInputs, hasPendingChanges } from './editorHistory'
 import * as generator from './generator'
+import { EMPTY_COLOR_KIT, EMPTY_KIT, kitMatches } from './kit'
 import * as seeds from './seeds'
 import { loadState, saveState, STORAGE_KEY, type SavedState } from './storage'
+import { transformDesign, transformSettings } from './transforms'
 import { DEFAULT_SETTINGS, DEFAULT_TEXTURE_RULES, TEXTURES } from './types'
 
 const FALLBACK_SEED = 'amber-quiet-otter-12345678'
@@ -100,6 +102,19 @@ function largePanelState(width: number, height: number): SavedState {
       },
     ],
   }
+  return state
+}
+
+function kitState(): SavedState {
+  const state = largePanelState(4, 1)
+  state.settings.mode = state.design.mode = 'kit'
+  state.settings.kit = {
+    ...EMPTY_COLOR_KIT,
+    blue: { ...EMPTY_KIT, '4x1': 1 },
+  }
+  state.design.components[0].color = 'blue'
+  state.settings.maxComponentWidth = 1
+  state.design.maxComponentHeight = 4
   return state
 }
 
@@ -216,6 +231,157 @@ describe('saved compositions', () => {
     expect(restored.settings).toEqual(state.settings)
     expect(restored.appliedInputs).toBeNull()
     expect(restored.dirty).toBe(true)
+  })
+
+  it('saves a rotated Kit and its incomplete draft independently', () => {
+    const state = kitState()
+    state.design = transformDesign(state.design, 'rotate-clockwise')
+    state.settings = transformSettings(state.settings, 'rotate-clockwise')
+    state.appliedInputs = getAppliedInputs(state)
+    const draft = {
+      ...state,
+      settings: {
+        ...state.settings,
+        kit: {
+          ...EMPTY_COLOR_KIT,
+          red: { ...EMPTY_KIT, '1x1': 1 },
+          yellow: { ...EMPTY_KIT, '1x1': 2 },
+        },
+      },
+    }
+    const setItem = vi.fn()
+    saveState(draft, { setItem })
+    const restored = loadState({ getItem: () => setItem.mock.calls[0][1] })
+    expect(restored).toEqual({ ...draft, dirty: true })
+    expect(
+      hasPendingChanges(getAppliedInputs(restored), state.settings, ''),
+    ).toBe(false)
+  })
+
+  it.each([false, true])(
+    'rejects an applied inventory with matching area but different tile sizes, edited %s',
+    (edited) => {
+      const state = kitState()
+      state.edited = edited
+      state.settings.kit = {
+        ...EMPTY_COLOR_KIT,
+        blue: { ...EMPTY_KIT, '2x1': 2 },
+      }
+      expect(read(state).dirty).toBe(true)
+      const restored = read({
+        ...state,
+        version: 2,
+        appliedInputs: getAppliedInputs(state),
+      })
+      expect(restored.design).toEqual(state.design)
+      expect(restored.appliedInputs).toBeNull()
+      expect(restored.dirty).toBe(true)
+    },
+  )
+
+  it('keeps the original applied Kit after a manual recolor only when marked edited', () => {
+    const state = kitState()
+    state.appliedInputs = getAppliedInputs(state)
+    state.design.components[0].color = 'red'
+    const unedited = read({ ...state, version: 2 })
+    expect(unedited.appliedInputs).toBeNull()
+    expect(unedited.dirty).toBe(true)
+
+    state.edited = true
+    const setItem = vi.fn()
+    saveState(state, { setItem })
+    const restored = loadState({ getItem: () => setItem.mock.calls[0][1] })
+    expect(restored).toEqual(state)
+    expect(
+      kitMatches(
+        restored.appliedInputs!.settings.kit!,
+        restored.design.components,
+      ),
+    ).toBe(false)
+  })
+
+  it('migrates size-only Kit drafts and applied inputs using the colors of matching tiles', () => {
+    const state = kitState()
+    state.design = transformDesign(state.design, 'rotate-clockwise')
+    const settings = transformSettings(state.settings, 'rotate-clockwise')
+    const applied = { ...settings, kit: { ...EMPTY_KIT, '4x1': 1 } }
+    const restored = read({
+      ...state,
+      version: 2,
+      appliedInputs: { seedInput: '', settings: applied },
+      settings: { ...settings, kit: { ...EMPTY_KIT, '4x1': 2, '2x2': 3 } },
+    })
+    expect(restored.design).toEqual(state.design)
+    expect(restored.appliedInputs?.settings).toEqual(settings)
+    expect(restored.settings.kit).toEqual({
+      ...settings.kit,
+      white: { ...EMPTY_KIT, '4x1': 1, '2x2': 3 },
+    })
+    expect(restored.dirty).toBe(true)
+  })
+
+  it('keeps finite draft counts separate from the last valid design', () => {
+    for (const count of [-1, 1.5, 401]) {
+      const state = kitState()
+      state.appliedInputs = getAppliedInputs(state)
+      state.settings = {
+        ...state.settings,
+        kit: { ...EMPTY_COLOR_KIT, blue: { ...EMPTY_KIT, '4x1': count } },
+      }
+      state.design.components[0].color = 'red'
+      state.edited = true
+      const setItem = vi.fn()
+      saveState(state, { setItem })
+      const restored = loadState({ getItem: () => setItem.mock.calls[0][1] })
+      expect(restored).toEqual({ ...state, dirty: true })
+      expect(generator.generateDesign(restored.settings).design).toBeUndefined()
+    }
+  })
+
+  it('rejects malformed Kit counts before restoring or saving settings', () => {
+    for (const kit of [
+      undefined,
+      null,
+      [],
+      { '1x1': 4 },
+      { ...EMPTY_KIT, '5x1': 0 },
+      { ...EMPTY_KIT, '1x1': '4' },
+      { ...EMPTY_KIT, '1x1': NaN },
+      { ...EMPTY_KIT, '1x1': Infinity },
+      { blue: EMPTY_KIT },
+      { ...EMPTY_COLOR_KIT, purple: EMPTY_KIT },
+      { ...EMPTY_COLOR_KIT, white: { '1x1': 4 } },
+      { ...EMPTY_COLOR_KIT, blue: { ...EMPTY_KIT, '1x1': '4' } },
+      { ...EMPTY_COLOR_KIT, yellow: { ...EMPTY_KIT, '1x1': Infinity } },
+    ]) {
+      const state = kitState()
+      Object.assign(state.settings, { kit })
+      expect(read(state).settings).toEqual(FALLBACK_SETTINGS)
+      const setItem = vi.fn()
+      saveState(state, { setItem })
+      expect(setItem).not.toHaveBeenCalled()
+    }
+  })
+
+  it('rejects unsupported tile sizes in a saved Kit design', () => {
+    const state = largePanelState(5, 1)
+    state.design.mode = 'kit'
+    expect(read(state).settings).toEqual(FALLBACK_SETTINGS)
+  })
+
+  it('saves other modes with valid Kit drafts and drops only malformed inactive counts', () => {
+    const state = snapshot()
+    const draft = { ...EMPTY_COLOR_KIT, red: { ...EMPTY_KIT, '2x2': 3 } }
+    for (const kit of [
+      draft,
+      { ...draft, red: { ...draft.red, '1x1': Infinity } },
+    ]) {
+      const settings = { ...state.settings, kit }
+      const setItem = vi.fn()
+      saveState({ ...state, settings }, { setItem })
+      const restored = loadState({ getItem: () => setItem.mock.calls[0][1] })
+      expect(restored).toEqual(kit === draft ? { ...state, settings } : state)
+    }
   })
 
   it('derives the pending status from persisted applied inputs instead of a stale flag', () => {

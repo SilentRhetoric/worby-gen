@@ -13,6 +13,7 @@ export function AreaLimits<Id extends string>({
   rules,
   unitBounds,
   totalUnits,
+  wholeTiles = false,
   disabled,
   onChange,
   children,
@@ -22,6 +23,7 @@ export function AreaLimits<Id extends string>({
   rules: Record<Id, ColorRule>
   unitBounds: Record<Id, readonly [number, number]> | null
   totalUnits: number
+  wholeTiles?: boolean
   disabled?: boolean
   onChange: (rules: Record<Id, ColorRule>) => void
   children: ReactNode
@@ -36,7 +38,9 @@ export function AreaLimits<Id extends string>({
       )
     : null
   const adjustedValid =
-    adjusted && adjusted[0] <= totalUnits && adjusted[1] >= totalUnits
+    adjusted &&
+    (wholeTiles || adjusted[0] <= totalUnits) &&
+    adjusted[1] >= totalUnits
   const totalClass = disabled || adjustedValid ? '' : 'invalid'
   const ruleHintId = `${kind}-area-rule-hint`
 
@@ -116,6 +120,8 @@ export function AreaLimits<Id extends string>({
       )}
       <p id={ruleHintId} className="input-hint">
         {children} Minimums must be at most their maximums.
+        {wholeTiles &&
+          ' Kit keeps tiles whole, so actual areas may differ. Max 0% always excludes an option.'}
       </p>
     </details>
   )

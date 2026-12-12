@@ -6,6 +6,7 @@ import {
   restoreHistoryEntry,
   type HistoryEntry,
 } from './editorHistory'
+import { EMPTY_COLOR_KIT, EMPTY_KIT } from './kit'
 import {
   DEFAULT_SETTINGS,
   DEFAULT_TEXTURE_RULES,
@@ -166,6 +167,65 @@ describe('editor undo history', () => {
     expect(
       restoreHistoryEntry(original, original.settings, 'next-seed').dirty,
     ).toBe(true)
+  })
+
+  it('compares Kit counts by size and color across edits, undo, and reversion', () => {
+    const original = rectangularUndoPoint()
+    original.settings.mode = original.design.mode = 'kit'
+    original.settings.kit = {
+      ...EMPTY_COLOR_KIT,
+      white: { ...EMPTY_KIT, '3x2': 4 },
+    }
+    const replacement = {
+      ...original.settings,
+      kit: { ...EMPTY_COLOR_KIT, blue: { ...EMPTY_KIT, '3x2': 4 } },
+    }
+    const restored = restoreHistoryEntry(original, replacement, '')
+    expect(restored.settings).toBe(replacement)
+    expect(restored.dirty).toBe(true)
+    const reverted = structuredClone(original.settings)
+    reverted.maxComponentWidth = 1
+    reverted.colorRules.white.min = 5
+    expect(hasPendingChanges(restored.appliedInputs, reverted, '')).toBe(false)
+    reverted.kit!.white = { ...EMPTY_KIT, '4x3': 2 }
+    expect(hasPendingChanges(restored.appliedInputs, reverted, '')).toBe(true)
+  })
+
+  it('preserves an inactive Kit draft without marking Balanced rules pending', () => {
+    const original = rectangularUndoPoint()
+    const settingsAfter = { ...original.settings, width: 4, height: 6 }
+    const kit = { ...EMPTY_COLOR_KIT, red: { ...EMPTY_KIT, '2x1': 3 } }
+    const restored = restoreHistoryEntry(
+      { ...original, settingsAfter },
+      { ...settingsAfter, kit },
+      '',
+    )
+    expect(restored.settings.kit).toEqual(kit)
+    expect(
+      hasPendingChanges(
+        restored.appliedInputs,
+        { ...original.settings, kit },
+        '',
+      ),
+    ).toBe(false)
+  })
+
+  it('retains inactive percentage edits when undoing an action in Kit mode', () => {
+    const original = undoPoint()
+    original.settings.mode = original.design.mode = 'kit'
+    original.settings.kit = {
+      ...EMPTY_COLOR_KIT,
+      white: { ...EMPTY_KIT, '1x1': 1 },
+    }
+    const changed = structuredClone(original.settings)
+    changed.colorRules.white.min = 30
+    const restored = restoreHistoryEntry(
+      { ...original, settingsAfter: original.settings },
+      changed,
+      '',
+    )
+    expect(restored.settings.colorRules.white.min).toBe(30)
+    expect(restored.dirty).toBe(false)
   })
 
   it('preserves an already pending snapshot even when its rules match', () => {

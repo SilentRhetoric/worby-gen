@@ -69,11 +69,13 @@ export function TextureSettings({
         rules={rules}
         unitBounds={bounds}
         totalUnits={area}
+        wholeTiles={settings.mode === 'kit'}
         disabled={busy || !enabled}
         onChange={(textureRules) => onChange({ textureRules })}
       >
-        Percent of canvas area, rounded like colors. Max 0% excludes a finish.
-        Limits may split tiles to fit.
+        Percent of canvas area, rounded like colors.
+        {settings.mode !== 'kit' &&
+          ' Max 0% excludes a finish. Limits may split tiles to fit.'}
       </AreaLimits>
       <a
         className="texture-pack-link"

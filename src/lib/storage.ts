@@ -10,6 +10,16 @@ import {
   MAX_COMPONENT_DIMENSION,
 } from './componentLimits'
 import { isValidGridDimension } from './gridLimits'
+import {
+  EMPTY_COLOR_KIT,
+  getKitSize,
+  isColorKitDraft,
+  isKitDraft,
+  KIT_SIZES,
+  kitMatches,
+  kitTotals,
+  type ColorKit,
+} from './kit'
 import { MAX_SEED_LENGTH, newSeed } from './seeds'
 import { readFiniteAreaRules } from './areaRules'
 import { isValidTextureRotation } from './textureOrientation'
@@ -61,7 +71,9 @@ function isSeedText(value: unknown): value is string {
 
 function readMode(value: unknown): GenerationMode | null {
   if (value === undefined) return 'balanced'
-  return value === 'balanced' || value === 'mondrian' ? value : null
+  return value === 'balanced' || value === 'mondrian' || value === 'kit'
+    ? value
+    : null
 }
 
 function readAdjacencySettings(
@@ -143,13 +155,35 @@ function subdivideLegacyComponents(
   return resized
 }
 
+function readKit(value: unknown, design: Design): ColorKit | undefined {
+  if (isColorKitDraft(value)) return value
+  if (!isKitDraft(value)) return undefined
+
+  // Older drafts only specified sizes. Recover colors from matching pieces
+  // on the canvas and keep any unplaced quantities in the white inventory.
+  const kit = structuredClone(EMPTY_COLOR_KIT)
+  const remaining = { ...value }
+  for (const { width, height, color } of design.components) {
+    const size = getKitSize(width, height)
+    if (size && remaining[size.id] >= 1) {
+      kit[color][size.id]++
+      remaining[size.id]--
+    }
+  }
+  for (const { id } of KIT_SIZES) kit.white[id] += remaining[id]
+  return kit
+}
+
 function readSettings(
   value: unknown,
   migrateLegacyLimits: boolean,
+  design: Design,
 ): GeneratorSettings | null {
   if (!isRecord(value)) return null
   const { width, height, seed, colorRules } = value
   const mode = readMode(value.mode)
+  // An invalid, inactive inventory must not prevent saving another mode.
+  const kit = readKit(value.kit, design)
   const texturesEnabled =
     value.texturesEnabled === undefined ? false : value.texturesEnabled
   const adjacencySettings = readAdjacencySettings(value)
@@ -162,6 +196,7 @@ function readSettings(
     !isSeedText(seed) ||
     !rules ||
     !mode ||
+    (mode === 'kit' && kit === undefined) ||
     typeof texturesEnabled !== 'boolean' ||
     !adjacencySettings ||
     !textureRules ||
@@ -174,6 +209,7 @@ function readSettings(
     width,
     height,
     mode,
+    ...(kit !== undefined && { kit }),
     seed,
     colorRules: rules,
     texturesEnabled,
@@ -245,6 +281,7 @@ function readDesign(
       !Number.isInteger(y) ||
       !isValidGridDimension(panelWidth) ||
       !isValidGridDimension(panelHeight) ||
+      (mode === 'kit' && !getKitSize(panelWidth, panelHeight)) ||
       panelWidth > componentLimits.maxComponentWidth ||
       panelHeight > componentLimits.maxComponentHeight ||
       x < 0 ||
@@ -309,17 +346,43 @@ function readDesign(
   }
 }
 
+/** Only a matching inventory can describe an applied Kit, even after rotation. */
+function matchesTileRules(
+  settings: GeneratorSettings,
+  design: Design,
+  edited: boolean,
+): boolean {
+  if (settings.mode !== design.mode) return false
+  if (settings.mode !== 'kit')
+    return (
+      settings.maxComponentWidth === design.maxComponentWidth &&
+      settings.maxComponentHeight === design.maxComponentHeight
+    )
+  if (!settings.kit) return false
+  if (!edited) return kitMatches(settings.kit, design.components)
+
+  // Manual edits can change a tile's color but never its size.
+  const remaining = kitTotals(settings.kit)
+  for (const { width, height } of design.components) {
+    const size = getKitSize(width, height)
+    if (!size || --remaining[size.id] < 0) return false
+  }
+  return KIT_SIZES.every(({ id }) => remaining[id] === 0)
+}
+
 function readAppliedInputs(
   value: unknown,
   design: Design,
+  edited: boolean,
 ): AppliedInputs | null {
   if (!isRecord(value) || !isSeedText(value.seedInput)) return null
-  const settings = readSettings(value.settings, false)
+  const settings = readSettings(value.settings, false, design)
   if (
     !settings ||
     settings.seed !== design.seed ||
     settings.width !== design.width ||
     settings.height !== design.height ||
+    !matchesTileRules(settings, design, edited) ||
     validateSettings(settings).length > 0
   )
     return null
@@ -329,13 +392,14 @@ function readAppliedInputs(
 function legacyInputsAreDirty(
   settings: GeneratorSettings,
   design: Design,
+  edited: boolean,
 ): boolean {
   const settingTextures = settings.textureRules ?? DEFAULT_TEXTURE_RULES
   const designTextures = design.textureRules ?? DEFAULT_TEXTURE_RULES
   return (
     settings.width !== design.width ||
     settings.height !== design.height ||
-    settings.mode !== design.mode ||
+    !matchesTileRules(settings, design, edited) ||
     settings.texturesEnabled !== design.texturesEnabled ||
     settings.avoidAdjacentColors !== design.avoidAdjacentColors ||
     settings.avoidAdjacentTextures !== design.avoidAdjacentTextures ||
@@ -344,8 +408,6 @@ function legacyInputsAreDirty(
         settingTextures[id].min !== designTextures[id].min ||
         settingTextures[id].max !== designTextures[id].max,
     ) ||
-    settings.maxComponentWidth !== design.maxComponentWidth ||
-    settings.maxComponentHeight !== design.maxComponentHeight ||
     validateSettings(settings).length > 0
   )
 }
@@ -355,16 +417,18 @@ function readState(value: unknown): SavedState | null {
   const migrateLegacyLimits = value.version === undefined
   if (!migrateLegacyLimits && value.version !== STORAGE_VERSION) return null
   const design = readDesign(value.design, migrateLegacyLimits)
-  const settings = readSettings(value.settings, migrateLegacyLimits)
+  if (!design) return null
+  const settings = readSettings(value.settings, migrateLegacyLimits, design)
   const seedInput = value.seedInput ?? ''
-  if (!design || !settings || !isSeedText(seedInput)) return null
+  if (!settings || !isSeedText(seedInput)) return null
+  const edited = value.edited === true
   const restoredSettings = migrateLegacyLimits
     ? restoreTextureSetting(settings, design)
     : settings
   const appliedInputs =
     migrateLegacyLimits || value.appliedInputs === undefined
       ? undefined
-      : readAppliedInputs(value.appliedInputs, design)
+      : readAppliedInputs(value.appliedInputs, design, edited)
   return {
     design,
     settings: restoredSettings,
@@ -372,9 +436,9 @@ function readState(value: unknown): SavedState | null {
     showGrid: value.showGrid !== false,
     dirty:
       appliedInputs === undefined
-        ? value.dirty === true || legacyInputsAreDirty(settings, design)
+        ? value.dirty === true || legacyInputsAreDirty(settings, design, edited)
         : hasPendingChanges(appliedInputs, restoredSettings, seedInput),
-    edited: value.edited === true,
+    edited,
     ...(appliedInputs === undefined ? {} : { appliedInputs }),
   }
 }
